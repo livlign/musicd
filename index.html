@@ -10,6 +10,19 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preload" href="./fonts/unbounded-500.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      // Static hosts without custom headers (GitHub Pages): add cross-origin isolation via a
+      // service worker, then reload once so the page is served through it.
+      if (!window.crossOriginIsolated && window.isSecureContext && 'serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./coi-serviceworker.js').then(() => {
+          if (navigator.serviceWorker.controller || sessionStorage.getItem('coi-reloaded')) return;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            sessionStorage.setItem('coi-reloaded', '1');
+            location.reload();
+          });
+        });
+      }
+    </script>
   </head>
   <body>
     <canvas id="stage" aria-label="A landscape of light that follows the music playing on this computer" role="img"></canvas>

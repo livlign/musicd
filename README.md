@@ -56,15 +56,19 @@ npm run build    # static site in dist/
 
 ## Deploy
 
-`dist/` is a static site. It should be served with these headers (already in `public/_headers`,
-which Netlify and Cloudflare Pages pick up):
+`dist/` is a static site. Pushing to `main` builds it and publishes it to GitHub Pages
+(`.github/workflows/deploy.yml`) at https://livlign.github.io/musicd/.
+
+Multi-threaded WASM (the CPU fallback) needs cross-origin isolation:
 
 ```
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Embedder-Policy: require-corp
 ```
 
-They enable multi-threaded WASM for the CPU fallback. The WebGPU path also works without them.
+Hosts that read `public/_headers` (Netlify, Cloudflare Pages) send these. On hosts that can't
+(GitHub Pages), `public/coi-serviceworker.js` adds them and the page reloads once on the first
+visit. The WebGPU path works either way.
 Note: `ort-wasm-simd-threaded.asyncify.wasm` is ~29 MB, above Cloudflare Pages' 25 MiB per-file limit.
 
 ## Not yet
