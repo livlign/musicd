@@ -2,8 +2,9 @@
 
 Open the page, allow audio, and watch whatever your computer is playing become a landscape of light.
 
-On load musicd asks to hear this computer's sound (its speaker output where the system offers it,
-otherwise the microphone) and follows it live. The only interface is the logo in the top-left corner:
+On load musicd listens to this computer's sound by itself where the system offers it. Otherwise it
+asks once, with one click, what to listen to: a browser tab or the whole screen with its sound, or
+the microphone. The only interface is the logo in the top-left corner:
 it spins while music plays and parks in silence, and a click opens a panel with what musicd is
 listening to, settings and shortcuts.
 
@@ -38,13 +39,20 @@ sound, and the beat pulse is fired early by that plus the capture and drawing de
 
 ### Hearing the computer's sound
 
-| System | What musicd uses |
+Browsers only let a page hear other tabs or the whole computer after the person picks them, so
+"fully automatic" is possible only where the system offers a speaker-output input:
+
+| System | What musicd does |
 | --- | --- |
-| Linux, Firefox | "Monitor of …" inputs, found automatically |
-| Linux, Chrome | Chrome hides monitors. Run once: `pactl load-module module-remap-source master=$(pactl get-default-sink).monitor source_name=musicd_pc_sound source_properties=device.description=PC-sound` |
-| Windows | "Stereo Mix", if enabled in Sound settings |
-| macOS | A loopback driver such as BlackHole |
-| Anything else | The microphone |
+| Linux, Firefox | Uses the "Monitor of …" inputs automatically: every app is heard |
+| Windows, Chrome/Edge | One click: pick **Entire screen** and turn on **Share system audio**: every app is heard (Spotify app, YouTube…) |
+| macOS or Linux, Chrome/Edge | One click: pick the tab playing music, with **Share tab audio** on. Chrome's **Share this tab instead** follows another tab |
+| Safari, Firefox without monitors, phones | The microphone (it hears the room, not headphones) |
+| Any system with a loopback input | Used automatically once the microphone was allowed: Windows "Stereo Mix", BlackHole on macOS, or on Linux/Chrome a remapped monitor named "PC-sound" |
+
+musicd never opens the microphone by itself: on Linux, opening a Bluetooth headset's microphone
+switches it to call quality (mono, 16 kHz), which makes the music sound small. The panel's
+**Change what musicd listens to** picks again.
 
 ## Develop
 

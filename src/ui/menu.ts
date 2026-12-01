@@ -21,6 +21,8 @@ export class Menu {
   readonly settings = loadSettings();
   /** Called whenever a setting changes (and once at start). */
   onChange: (s: Settings) => void = () => {};
+  /** Choose again what musicd listens to. */
+  onChangeSource: () => void = () => {};
   /** Start or stop the debug recording. */
   onRecord: () => void = () => {};
   private root: HTMLDivElement;
@@ -54,6 +56,7 @@ export class Menu {
     this.panel.innerHTML = `
       <p class="panel-lede">Play any song on your computer and watch it become a landscape of light.</p>
       <p class="panel-status"></p>
+      <p><button type="button" class="change-source">Change what musicd listens to</button></p>
       <section>
         <h2>Settings</h2>
         <label class="setting">
@@ -91,6 +94,7 @@ export class Menu {
     this.recordBtn = this.panel.querySelector('.record')!;
     this.recordHelp = this.panel.querySelector('.record-help')!;
     this.recordBtn.addEventListener('click', () => this.onRecord());
+    this.panel.querySelector('.change-source')!.addEventListener('click', () => this.onChangeSource());
     // While recording, a button under the logo shows the time and stops it.
     this.recPill = document.createElement('button');
     this.recPill.type = 'button';

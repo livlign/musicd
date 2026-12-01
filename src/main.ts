@@ -16,12 +16,13 @@ import type { Frame } from './feed/frame';
 import { idleFrame } from './feed/frame';
 import { BeatTracker } from './feed/beat';
 import { applyPresence } from './feed/gate';
-import { LiveFeed, NoSpeakerMonitorError, captureSpeakers } from './feed/live';
+import { LiveFeed, NoSharedAudioError, NoSpeakerMonitorError, captureSpeakers, captureTab, micGranted } from './feed/live';
 import { SpectrumTap } from './feed/spectrum';
 import { TimelineFeed } from './feed/timeline';
 import { Menu } from './ui/menu';
 import { PartsView } from './ui/parts';
 import { Recorder } from './ui/recorder';
+import { canShareSystem, findsMonitors, SourcePicker, type SourceChoice } from './ui/source';
 import { SyncView } from './ui/sync';
 import { Cosmos } from './viz/cosmos';
 
@@ -57,7 +58,7 @@ menu.onRecord = async () => {
   }
   const source = mode === 'live' && live ? live.source : mode === 'file' ? player.output : null;
   if (!source) {
-    menu.setRecording(null, 'musicd is not hearing anything yet. Allow listening (click anywhere), then try again.');
+    menu.setRecording(null, 'musicd is not hearing anything yet. Choose what it should listen to, then try again.');
     return;
   }
   await recorder.start(source, { version: __APP_VERSION__, mode, source: mode === 'live' ? sourceLabel : fileName });
@@ -84,52 +85,110 @@ new ResizeObserver(resize).observe(canvas);
 resize();
 
 // --- live listening ---------------------------------------------------------------------
+// Browsers only let a page hear other tabs or the whole computer after the person picks
+// them. So musicd listens by itself where it can (a speaker "monitor" input), and
+// otherwise asks once, with one click: share a tab or the screen, or use the microphone.
+// It never opens the microphone on its own: with Bluetooth headphones that switches
+// them to call quality, and the microphone can't hear headphones anyway.
+const picker = new SourcePicker();
+const SOURCE_KEY = 'musicd.source';
+let source: 'speakers' | SourceChoice | null = null;
+
+function openMic(): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+}
+
+function follow(streams: MediaStream[], label: string, from: typeof source) {
+  // A song may have been dropped while a browser prompt was open.
+  if ((mode as string) === 'file') {
+    streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
+    return;
+  }
+  live?.stop();
+  live = new LiveFeed(player.ctx, streams);
+  debug.liveFeed = live;
+  debug.live = true;
+  ears.listenTo(live.source);
+  sourceLabel = label;
+  source = from;
+  mode = 'live';
+  picker.hide();
+  void player.ctx.resume();
+}
+
+/** Listen without asking where possible; otherwise show the picker. */
 async function listen() {
-  if (listening || mode === 'file') return;
+  if (listening || mode !== 'idle') return;
   listening = true;
   try {
-    let streams: MediaStream[];
     try {
-      ({ streams, label: sourceLabel } = await captureSpeakers());
+      // Firefox on Linux lists the speaker monitors (asking for permission once); other
+      // browsers show them (Stereo Mix, a loopback driver) only once permission was given.
+      const r = await captureSpeakers(findsMonitors);
+      return follow(r.streams, r.label, 'speakers');
     } catch (err) {
-      if (!(err instanceof NoSpeakerMonitorError)) throw err;
-      // No speaker-output input offered: hear the room through the microphone.
-      sourceLabel = 'the microphone';
-      streams = [
-        await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-        }),
-      ];
+      if (!(err instanceof NoSpeakerMonitorError)) console.info('musicd: speaker sound unavailable', err);
     }
-    // A song may have been dropped while the permission prompt was open.
-    if ((mode as string) === 'file') {
-      streams.forEach((s) => s.getTracks().forEach((t) => t.stop()));
-      return;
+    // The microphone was the choice last time and is still allowed.
+    if (localStorage.getItem(SOURCE_KEY) === 'mic' && (await micGranted())) {
+      return follow([await openMic()], 'the microphone', 'mic');
     }
-    live?.stop();
-    live = new LiveFeed(player.ctx, streams);
-    debug.liveFeed = live;
-    debug.live = true;
-    ears.listenTo(live.source);
-    mode = 'live';
-    void player.ctx.resume();
+    if (mode === 'idle') picker.show();
   } catch (err) {
     console.info('musicd: listening not available yet', err);
+    if (mode === 'idle') picker.show();
   } finally {
     listening = false;
   }
 }
+
+picker.onPick = async (choice) => {
+  void player.ctx.resume();
+  picker.busy();
+  try {
+    if (choice === 'share') {
+      const { stream, label } = await captureTab(canShareSystem);
+      follow([stream], label, 'share');
+    } else {
+      follow([await openMic()], 'the microphone', 'mic');
+    }
+    try {
+      localStorage.setItem(SOURCE_KEY, choice);
+    } catch {
+      /* private mode */
+    }
+  } catch (err) {
+    const name = (err as Error)?.name;
+    picker.show(
+      err instanceof NoSharedAudioError
+        ? err.message
+        : name === 'NotAllowedError'
+          ? choice === 'mic'
+            ? 'The microphone is blocked. Allow it from the icon in the address bar, then try again.'
+            : '' // the picker was cancelled
+          : 'That didn’t work. Please try again.',
+    );
+  }
+};
 
 function stopLive() {
   live?.stop();
   live = null;
 }
 
-// The browser may hold audio until the first interaction, and a refused
-// permission can be retried with a click: any click or key does both.
+menu.onChangeSource = () => {
+  menu.toggle(false);
+  if (mode === 'file') backToLive(false);
+  stopLive();
+  mode = 'idle';
+  picker.show();
+};
+
+// The browser may hold audio until the first interaction.
 function wake() {
   void player.ctx.resume();
-  if (mode === 'idle') void listen();
 }
 window.addEventListener('pointerdown', wake);
 window.addEventListener('keydown', wake);
@@ -142,6 +201,7 @@ async function playFile(blob: Blob) {
   void player.ctx.resume();
   cancelDeep?.();
   stopLive();
+  picker.hide();
   mode = 'file';
   let mix: AudioBuffer;
   try {
@@ -170,7 +230,7 @@ async function playFile(blob: Blob) {
   }
 }
 
-function backToLive() {
+function backToLive(listenAgain = true) {
   loadId++;
   cancelDeep?.();
   cancelDeep = null;
@@ -178,9 +238,9 @@ function backToLive() {
   player.load(null);
   timeline = null;
   mode = 'idle';
-  void listen();
+  if (listenAgain) void listen();
 }
-player.onEnded = backToLive;
+player.onEnded = () => backToLive();
 
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
@@ -225,7 +285,7 @@ function statusText(): string {
     const what = timelineMode === 'deep' ? 'with full separation' : 'separating its parts…';
     return `${player.playing ? 'Playing' : 'Paused'}: ${fileName}, ${what}`;
   }
-  return listening ? 'Waiting for permission to listen…' : 'Not listening yet. Click anywhere to allow it.';
+  return listening ? 'Waiting for permission to listen…' : 'Not listening yet: choose what musicd should listen to.';
 }
 
 // --- render loop --------------------------------------------------------------------------
@@ -242,7 +302,9 @@ function loop(now: number) {
     if (live.ended) {
       stopLive();
       mode = 'idle';
-      window.setTimeout(() => void listen(), 800);
+      // A monitor input can come back by itself; a shared tab or screen has to be picked again.
+      if (source === 'speakers') window.setTimeout(() => void listen(), 800);
+      else picker.show();
       frame = idleFrame(clock, dt);
     } else frame = live.next(dt);
   } else if (mode === 'file' && timeline) {

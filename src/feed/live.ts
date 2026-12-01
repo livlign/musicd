@@ -560,26 +560,51 @@ function median(a: Float32Array): number {
   return s[s.length >> 1];
 }
 
-/** Ask the user to share a browser tab (or screen) with its audio. */
-export async function captureTab(): Promise<MediaStream> {
+export class NoSharedAudioError extends Error {}
+
+/**
+ * Ask the user to share a browser tab (or, with `system`, the entire screen with
+ * the system's sound) with its audio. Only the audio is kept.
+ */
+export async function captureTab(system = false): Promise<{ stream: MediaStream; label: string }> {
   const stream = await navigator.mediaDevices.getDisplayMedia({
-    video: true,
+    // Chrome opens its picker on this kind of surface.
+    video: { displaySurface: system ? 'monitor' : 'browser' } as MediaTrackConstraints,
     audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    // Chrome hints: prefer tabs and keep the tab's audio playing locally.
-    ...({ preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'include', suppressLocalAudioPlayback: false } as object),
+    // Chrome hints: offer other tabs, offer system audio, and keep the shared tab's sound playing.
+    ...({
+      preferCurrentTab: false,
+      selfBrowserSurface: 'exclude',
+      surfaceSwitching: 'include',
+      systemAudio: 'include',
+      suppressLocalAudioPlayback: false,
+    } as object),
   } as DisplayMediaStreamOptions);
-  for (const v of stream.getVideoTracks()) v.stop();
-  if (stream.getAudioTracks().length === 0) {
-    stream.getTracks().forEach((t) => t.stop());
-    throw new Error('No audio was shared. Pick a tab and make sure "Share tab audio" is switched on.');
+  const surface = (stream.getVideoTracks()[0]?.getSettings() as { displaySurface?: string } | undefined)?.displaySurface;
+  for (const v of stream.getVideoTracks()) {
+    v.stop();
+    stream.removeTrack(v);
   }
-  return stream;
+  if (stream.getAudioTracks().length === 0) {
+    throw new NoSharedAudioError(
+      surface === 'browser'
+        ? 'That tab was shared without its sound. Try again and keep “Share tab audio” on.'
+        : surface === 'monitor'
+          ? 'The screen was shared without its sound. Try again and turn on “Share system audio”.'
+          : 'Nothing with sound was shared. Pick a tab (or, on Windows, Entire screen) and turn its audio on.',
+    );
+  }
+  return { stream, label: surface === 'browser' ? 'the shared tab' : "this computer's sound" };
 }
 
-/** Audio input devices, with labels (asks for microphone permission once). */
-export async function listInputs(): Promise<MediaDeviceInfo[]> {
+/**
+ * Audio input devices, with labels. Labels need microphone permission: with
+ * `ask`, it is asked for once (which briefly opens the default microphone);
+ * without, unlabelled devices are returned as they are.
+ */
+export async function listInputs(ask = true): Promise<MediaDeviceInfo[]> {
   let devices = await navigator.mediaDevices.enumerateDevices();
-  if (!devices.some((d) => d.kind === 'audioinput' && d.label)) {
+  if (ask && !devices.some((d) => d.kind === 'audioinput' && d.label)) {
     const s = await navigator.mediaDevices.getUserMedia({ audio: true });
     s.getTracks().forEach((t) => t.stop());
     devices = await navigator.mediaDevices.enumerateDevices();
@@ -601,13 +626,14 @@ export class NoSpeakerMonitorError extends Error {}
  * Listen to everything this computer plays (any app: Spotify, a browser tab,
  * a video player…). Uses the system's "Monitor of …" inputs, which carry the
  * speaker output; all of them are captured and mixed, so whichever output is
- * in use is heard. Needs microphone permission once.
+ * in use is heard. Needs microphone permission once: without `ask`, only
+ * looks if it was already given.
  */
-export async function captureSpeakers(): Promise<{ streams: MediaStream[]; label: string }> {
+export async function captureSpeakers(ask = true): Promise<{ streams: MediaStream[]; label: string }> {
   // Speaker-sound inputs: PulseAudio/PipeWire monitors (Firefox lists them;
   // Chrome hides them), a remapped copy such as "PC-sound", Windows "Stereo
   // Mix", macOS loopback drivers.
-  const monitors = (await listInputs()).filter((d) => /monitor|pc.?sound|loopback|stereo mix|what u hear|blackhole|soundflower/i.test(d.label));
+  const monitors = (await listInputs(ask)).filter((d) => /monitor|pc.?sound|loopback|stereo mix|what u hear|blackhole|soundflower/i.test(d.label));
   if (!monitors.length) throw new NoSpeakerMonitorError('No speaker monitor input on this computer.');
   const streams = await Promise.all(monitors.map((d) => captureInput(d.deviceId)));
   return { streams, label: "This computer's sound" };
