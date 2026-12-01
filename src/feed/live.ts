@@ -577,6 +577,8 @@ export async function captureTab(system = false): Promise<{ stream: MediaStream;
       selfBrowserSurface: 'exclude',
       surfaceSwitching: 'include',
       systemAudio: 'include',
+      // Only Windows (and ChromeOS) can share a whole screen's sound: elsewhere, offer tabs and windows only.
+      monitorTypeSurfaces: system ? 'include' : 'exclude',
       suppressLocalAudioPlayback: false,
     } as object),
   } as DisplayMediaStreamOptions);
@@ -589,9 +591,11 @@ export async function captureTab(system = false): Promise<{ stream: MediaStream;
     throw new NoSharedAudioError(
       surface === 'browser'
         ? 'That tab was shared without its sound. Try again and keep “Share tab audio” on.'
-        : surface === 'monitor'
+        : system && surface === 'monitor'
           ? 'The screen was shared without its sound. Try again and turn on “Share system audio”.'
-          : 'Nothing with sound was shared. Pick a tab (or, on Windows, Entire screen) and turn its audio on.',
+          : system
+            ? 'A window has no sound to share. Pick “Entire screen” and turn on “Share system audio”.'
+            : 'Only a Chrome tab carries sound on this system. Try again, pick the tab playing music (under “Chrome tab”) and keep “Share tab audio” on.',
     );
   }
   return { stream, label: surface === 'browser' ? 'the shared tab' : "this computer's sound" };
