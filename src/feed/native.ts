@@ -1,6 +1,6 @@
 // The musicd desktop app (Tauri) hears this computer's sound natively: Rust
-// captures what the speakers play (PipeWire/PulseAudio monitor, WASAPI loopback,
-// macOS system audio) and streams it here as raw PCM. A small worklet turns it
+// captures what the speakers play (on Linux the PipeWire/PulseAudio monitor;
+// Windows and macOS are not built yet) and streams it here as raw PCM. A small worklet turns it
 // back into a MediaStream, so the rest of musicd treats it like any live input.
 
 /** Running inside the desktop app. */
