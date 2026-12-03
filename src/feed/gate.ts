@@ -19,11 +19,14 @@ export function applyPresence(f: Frame, ears: Ears, stemsChecked = false): Frame
   f.layout = ears.electronic > 0.25 && ears.electronic > ears.orchestral ? 'center' : ears.orchestral > 0.25 ? 'pitch' : 'stage';
   // Either the classifier hears a drum kit, or the sound itself has a steady
   // percussive beat (the classifier often misses drums in a finished mix).
-  const drums = stemsChecked ? 1 : Math.max(ears.heard ? pres.drums : 0, f.drumEvidence ?? 0);
+  // A steady kick at a dance tempo (four-on-the-floor) is a drum kit too, even when the
+  // classifier files the track under "electronic" rather than "drums".
+  const drums = stemsChecked ? 1 : Math.max(ears.heard ? pres.drums : 0, f.drumEvidence ?? 0, (f.fourFloor ?? 0) * 0.8);
   const voice = stemsChecked ? 1 : ears.heard ? pres.voice : 0;
   // Soft gate: keep every hit, but scale it by how sure we are drums exist.
   // Real drums in a dense mix still land hard; a mistaken piano attack barely shows.
   const sure = clamp(drums / DRUMS_ON);
+  f.drumsSure = sure;
   if (sure < 1) for (const h of f.hits) h.v *= 0.2 + 0.8 * sure;
   if (voice < VOICE_ON) {
     // Not recognised as a voice: still the melody, drawn as an instrument's.

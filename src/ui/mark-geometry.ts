@@ -1,78 +1,77 @@
-// Geometry and colours of the musicd mark: a dark record cut into shards, with a
-// play-button wedge. Used both by the live logo on the page and by
-// scripts/build-logo.mjs, which writes the static logo files, so keep this file
-// free of imports and DOM access.
+// The musicd mark ("Veil"): a record drawn only with light and shade. A dark disc,
+// two soft sweeps of light across it where its grooves would catch the light, and a
+// fine ring of colour as the label. No grooves are drawn and nothing is literal.
+// At small sizes (favicons) the soft light would vanish, so the simple form shows
+// one band of bolder rings in the light and a solid label of colour.
 //
-// Coordinates: the record is centred on 0,0 with radius 100; the drawing is
-// meant for a viewBox of -120 -120 240 240. Angles are in degrees, 0 = up,
-// increasing clockwise.
+// The whole record turns as one (ui/mark.ts): the light is part of it, so you see
+// it go round.
+//
+// Used by the live logo on the page (ui/mark.ts) and by scripts/build-logo.mjs,
+// which writes the static logo files, so keep this file free of imports and DOM
+// access. Design review: design/logo/classic-lp-refined.html (L4).
+//
+// Coordinates: the record is centred on 0,0 with radius 97; the drawing is meant
+// for a viewBox of -110 -110 220 220.
 
 export const COLOR = {
   space: '#030308',
-  recordCentre: '#1b1e33',
-  recordRim: '#0c0d19',
-  /** Lifted record colours for favicon sizes, where near-black disappears. */
-  smallCentre: '#3a3f66',
-  smallRim: '#2a2d4c',
+  disc: '#0b0c19',
+  line: '#c9d2ff',
+  hole: '#f3f4fa',
   cyan: '#8fe8ff',
-  indigo: '#6a5cf0',
-  core: '#dffaff',
-  pulse: '#e8fbff',
-  groove: 'rgba(160,185,255,.055)',
-  edge: 'rgba(170,195,255,.22)',
-  label: 'rgba(160,190,255,.18)',
+  indigo: '#7b6cff',
+  rose: '#f28dba',
+  gold: '#f6cf7a',
 } as const;
 
-/** The play wedge, pointing in at the centre from the left. */
-export const WEDGE: [number, number] = [235, 305];
-/** Cuts between the other shards (the last wraps past 360 back to the wedge). */
-export const CUTS = [305, 371, 432, 493, 548, 595];
-/** Every crack line, wedge edges included. */
-export const CRACKS = [...CUTS.slice(0, -1), WEDGE[0]];
-export const GROOVE_TRACKS = [56, 76];
-export const VIEWBOX = '-120 -120 240 240';
+export const VIEWBOX = '-110 -110 220 220';
+/** Radius of the record. */
+export const R = 97;
+/** Where the light falls (degrees, 0 = right, clockwise), and the second sweep opposite. */
+export const LIGHT_AT = -40;
 
-const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const f = (x: number) => (Math.round(x * 100) / 100).toString();
+const P = (r: number, deg: number) => `${f(r * Math.cos((deg * Math.PI) / 180))} ${f(r * Math.sin((deg * Math.PI) / 180))}`;
 
-export function polar(r: number, deg: number): [number, number] {
-  const a = (deg * Math.PI) / 180;
-  return [r3(r * Math.sin(a)), r3(-r * Math.cos(a))];
+/** Two opposite wedges of light, `half` degrees either side of LIGHT_AT, blurred by `soft`. */
+function lightMask(id: string, half: number, soft: number): string {
+  const wedge = (c: number) => `<path d="M0 0 L${P(130, c - half)} A130 130 0 0 1 ${P(130, c + half)} Z" fill="#fff"/>`;
+  return `<filter id="${id}mf" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${soft}"/></filter>
+    <mask id="${id}m" maskUnits="userSpaceOnUse" x="-110" y="-110" width="220" height="220"><g filter="url(#${id}mf)">${wedge(LIGHT_AT)}${wedge(LIGHT_AT + 180)}</g></mask>`;
 }
 
-/** A filled ring or pie slice between radii r0..r1 and angles a0..a1. */
-export function sector(r0: number, r1: number, a0: number, a1: number): string {
-  const lg = a1 - a0 > 180 ? 1 : 0;
-  const [x0, y0] = polar(r1, a0);
-  const [x1, y1] = polar(r1, a1);
-  if (r0 <= 0) return `M0 0L${x0} ${y0}A${r1} ${r1} 0 ${lg} 1 ${x1} ${y1}Z`;
-  const [x2, y2] = polar(r0, a1);
-  const [x3, y3] = polar(r0, a0);
-  return `M${x0} ${y0}A${r1} ${r1} 0 ${lg} 1 ${x1} ${y1}L${x2} ${y2}A${r0} ${r0} 0 ${lg} 0 ${x3} ${y3}Z`;
+export interface MarkOptions {
+  /** The simple form (favicon sizes). */
+  small?: boolean;
 }
 
-export function arc(r: number, a0: number, a1: number): string {
-  const [x0, y0] = polar(r, a0);
-  const [x1, y1] = polar(r, a1);
-  return `M${x0} ${y0}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`;
-}
-
-/** The two straight cuts of a slice (where the gap to its neighbours is drawn). */
-export function cutsPath(a0: number, a1: number): string {
-  const [x0, y0] = polar(101, a0);
-  const [x1, y1] = polar(101, a1);
-  return `M${x0} ${y0}L0 0L${x1} ${y1}`;
-}
-
-export function crackLine(a: number): [number, number, number, number] {
-  return [...polar(6, a), ...polar(99.5, a)];
-}
-
-/** The shards other than the wedge, as [a0, a1] pairs. */
-export const SHARDS: [number, number][] = CUTS.slice(0, -1).map((a, i) => [a, CUTS[i + 1]]);
-
-/** Groove radii drawn on each shard. */
-export function grooveRadii(): number[] {
-  const out: number[] = [];
-  for (let r = 30; r <= 96; r += 3.1) out.push(r3(r));
-  return out;
+/**
+ * The mark as SVG content (no <svg> wrapper). Parts the live logo animates carry
+ * classes: `mk-disc` (the whole record: turns) and `mk-glow` (the label's glow).
+ */
+export function markContent(id: string, { small = false }: MarkOptions = {}): string {
+  const colours = `<linearGradient id="${id}lab" gradientUnits="userSpaceOnUse" x1="-40" y1="-40" x2="40" y2="40">
+      <stop offset="0" stop-color="${COLOR.cyan}"/><stop offset=".4" stop-color="${COLOR.indigo}"/><stop offset=".75" stop-color="${COLOR.rose}"/><stop offset="1" stop-color="${COLOR.gold}"/></linearGradient>
+    <filter id="${id}soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>`;
+  if (small) {
+    let rings = '';
+    for (let r = 52; r <= 88; r += 12) rings += `<circle r="${r}" fill="none" stroke="${COLOR.line}" stroke-opacity=".9" stroke-width="4.5"/>`;
+    return `<defs>${colours}${lightMask(id, 24, 6)}</defs>
+  <g class="mk-disc"><circle r="${R}" fill="${COLOR.disc}"/><g mask="url(#${id}m)">${rings}</g></g>
+  <circle r="${R}" fill="none" stroke="${COLOR.line}" stroke-opacity=".5" stroke-width="3"/>
+  <circle r="36" fill="url(#${id}lab)"/><circle r="9" fill="${COLOR.hole}"/>`;
+  }
+  return `<defs>${colours}${lightMask(id, 18, 14)}
+    <radialGradient id="${id}veil" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${R}">
+      <stop offset=".38" stop-color="${COLOR.line}" stop-opacity="0"/><stop offset=".42" stop-color="${COLOR.line}" stop-opacity=".55"/>
+      <stop offset=".97" stop-color="${COLOR.line}" stop-opacity=".35"/><stop offset="1" stop-color="${COLOR.line}" stop-opacity="0"/></radialGradient></defs>
+  <g class="mk-disc">
+    <circle r="${R}" fill="${COLOR.disc}"/>
+    <circle r="${R}" fill="url(#${id}veil)" mask="url(#${id}m)"/>
+    <circle r="30" fill="none" stroke="url(#${id}lab)" stroke-width="1"/>
+  </g>
+  <circle class="mk-glow" r="32" fill="none" stroke="url(#${id}lab)" stroke-width="6" opacity=".1" filter="url(#${id}soft)"/>
+  <circle r="${R}" fill="none" stroke="${COLOR.line}" stroke-opacity=".28" stroke-width=".7"/>
+  <circle r="2.4" fill="${COLOR.hole}"/>`;
 }

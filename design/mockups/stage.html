@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>musicd · mock-up: every part on stage</title>
+<style>
+  @font-face { font-family: 'Unbounded'; src: url('../../public/fonts/unbounded-500.woff2') format('woff2'); font-weight: 500; }
+  :root { --text: #e6e9f5; --muted: #8d93ad; --hair: rgba(150,170,255,.14); }
+  html, body { margin: 0; height: 100%; background: #030308; overflow: hidden; color: var(--text);
+    font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(760px, calc(100vw - 32px));
+    padding: 12px 16px 12px; border: 1px solid var(--hair); border-radius: 16px; background: rgba(10,11,22,.62);
+    backdrop-filter: blur(14px); }
+  .hud.hidden { display: none; }
+  .top { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  .top b { font: 500 12px 'Unbounded', system-ui; letter-spacing: .04em; }
+  .top span { color: var(--muted); font-size: 12px; }
+  .top .keys { margin-left: auto; }
+  .lanes { position: relative; display: grid; grid-template-columns: 62px 1fr; row-gap: 4px; column-gap: 10px; align-items: center; }
+  .lanes i { font-style: normal; color: var(--muted); font-size: 11px; text-align: right; }
+  .lane { position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.04); }
+  .lane div { position: absolute; top: 0; bottom: 0; border-radius: 3px; opacity: .8; }
+  .head { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; border-radius: 1px; pointer-events: none; }
+  .sections { display: grid; grid-template-columns: 62px 1fr; column-gap: 10px; margin-top: 8px; }
+  .sections > div { position: relative; height: 22px; }
+  .sections button { position: absolute; top: 0; height: 22px; font: 11px system-ui; color: var(--muted); background: transparent;
+    border: 1px solid var(--hair); border-radius: 6px; cursor: pointer; padding: 0; overflow: hidden; white-space: nowrap; }
+  .sections button.on { color: var(--text); border-color: rgba(200,210,255,.45); }
+  .note { position: fixed; top: 16px; left: 18px; font: 500 15px 'Unbounded', system-ui; letter-spacing: -.01em; }
+  .note small { display: block; font: 12px system-ui; color: var(--muted); letter-spacing: 0; margin-top: 4px; max-width: 420px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="note">musicd · mock-up<small>A simulated song, not real audio. Every part has its own place, shape and motion, and is
+  on stage only while it plays. Names appear the first time a part enters.</small></div>
+<div class="hud" id="hud">
+  <div class="top"><b id="sec">intro</b><span id="time">0:00</span><span class="keys">Space pause · H hide this · click a section to jump</span></div>
+  <div class="lanes" id="lanes"></div>
+  <div class="sections"><span></span><div id="sections"></div></div>
+</div>
+<script>
+// ---------------------------------------------------------------------------------------
+// A simulated song (120 bpm, 72 s loop). Everything on screen is a pure function of the
+// time t, so any moment can be shown exactly (?t=30 freezes there).
+// ---------------------------------------------------------------------------------------
+const BEAT = 0.5, BAR = 2, LOOP = 72;
+const SECTIONS = [
+  { name: 'intro',      from: 0,  to: 8,  parts: ['bass', 'keys'] },
+  { name: 'verse',      from: 8,  to: 24, parts: ['bass', 'keys', 'drums', 'vocals'] },
+  { name: 'chorus',     from: 24, to: 40, parts: ['bass', 'keys', 'drums', 'vocals', 'guitar'], lift: 1 },
+  { name: 'breakdown',  from: 40, to: 48, parts: ['keys', 'vocals'] },
+  { name: 'build',      from: 48, to: 56, parts: ['keys', 'drums', 'bass'], build: true },
+  { name: 'last chorus',from: 56, to: 72, parts: ['bass', 'keys', 'drums', 'vocals', 'guitar'], lift: 1 },
+];
+const PARTS = [
+  { id: 'vocals', label: 'vocals', color: [255, 110, 190] },
+  { id: 'drums',  label: 'drums',  color: [190, 235, 255] },
+  { id: 'bass',   label: 'bass',   color: [255, 140, 60] },
+  { id: 'guitar', label: 'guitar', color: [255, 210, 120] },
+  { id: 'keys',   label: 'piano',  color: [120, 170, 255] },
+];
+const COLOR = Object.fromEntries(PARTS.map((p) => [p.id, p.color]));
+const section = (t) => SECTIONS.find((s) => t >= s.from && t < s.to) ?? SECTIONS[0];
+const plays = (part, t) => t >= 0 && section(t).parts.includes(part);
+/** 0..1: how present a part is, with short fades in and out. */
+function presence(part, t) {
+  let v = 0;
+  for (let k = 0; k <= 6; k++) if (plays(part, t - k * 0.08)) v += (7 - k) / 28;
+  return Math.min(1, v);
+}
+const CHORDS = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]]; // C Am F G
+const chordAt = (t) => CHORDS[Math.floor(t / BAR) % 4];
+const rand = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+/** Events of one kind between t0 and t1, as { t, ... }. */
+function events(kind, t0, t1) {
+  const out = [];
+  const first = Math.max(0, Math.floor(t0 / BEAT / 4)), last = Math.floor(t1 / BEAT / 4);
+  for (let q = first * 4; q <= last * 4 + 3; q++) {            // q = 16th-note slot index / 2 → eighths
+    for (const sub of [0, 0.5]) {
+      const et = (q + sub) * BEAT;
+      if (et < t0 || et > t1) continue;
+      const beatInBar = (q % 4) + sub, s = section(et);
+      const add = (o) => out.push({ t: et, ...o });
+      if (kind === 'kick' && plays('drums', et)) {
+        if (beatInBar === 0 || beatInBar === 2 || (s.lift && beatInBar === 2.5)) add({});
+        if (s.build && et > 52 && sub === 0) add({});
+      }
+      if (kind === 'snare' && plays('drums', et)) {
+        if (beatInBar === 1 || beatInBar === 3) add({ side: beatInBar === 1 ? -1 : 1 });
+        if (s.build && et > 54) add({ side: sub ? 1 : -1, soft: true });
+      }
+      if (kind === 'hat' && plays('drums', et)) add({ x: rand(et * 3.1) });
+      if (kind === 'bass' && plays('bass', et) && (beatInBar === 0 || beatInBar === 2 || beatInBar === 3.5))
+        add({ note: chordAt(et)[0] - 24 });
+      if (kind === 'key' && plays('keys', et)) {
+        const k = Math.round(beatInBar * 2) % 8, ch = chordAt(et);
+        add({ note: ch[k % 3] + (k >= 4 ? 12 : 0) + (section(et).name === 'breakdown' && k % 2 ? 12 : 0) });
+      }
+      if (kind === 'strum' && plays('guitar', et) && (sub === 0 || beatInBar === 3.5)) add({ down: sub === 0 });
+    }
+  }
+  return out;
+}
+
+/** The singer: continuous pitch (MIDI) and loudness. Phrases of 1.5 bars, then a breath. */
+const PHRASE = [0, 2, 4, 4, 2, 4, 7, 5, 4, 2, 0, 2]; // scale steps, one per eighth for 1.5 bars
+const SCALE = [0, 2, 4, 5, 7, 9, 11];
+function voice(t) {
+  if (!plays('vocals', t)) return null;
+  const inPhrase = t % (BAR * 2);
+  if (inPhrase > BAR * 1.5) return null;
+  const i = Math.floor(inPhrase / (BEAT / 2)), frac = (inPhrase / (BEAT / 2)) % 1;
+  const phraseNo = Math.floor(t / (BAR * 2));
+  const step = (k) => PHRASE[Math.min(k, PHRASE.length - 1)] + (phraseNo % 2 ? 2 : 0) + (section(t).lift ? 2 : 0);
+  const midi = (s) => 67 + 12 * Math.floor(s / 7) + SCALE[((s % 7) + 7) % 7];
+  const a = midi(step(i)), b = midi(step(i + 1));
+  const glide = frac > 0.8 ? (frac - 0.8) / 0.2 : 0;                 // slide into the next note
+  const vib = Math.sin(t * 2 * Math.PI * 5.5) * 0.25 * Math.min(1, inPhrase / 0.6);
+  const loud = Math.min(1, inPhrase / 0.08) * Math.min(1, (BAR * 1.5 - inPhrase) / 0.15) * (0.75 + 0.25 * Math.sin(inPhrase * 3));
+  return { pitch: a + (b - a) * glide * glide * (3 - 2 * glide) + vib, loud };
+}
+
+// ---------------------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------------------
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+let W, H, DPR;
+function resize() {
+  DPR = Math.min(2, devicePixelRatio || 1);
+  W = cv.width = Math.round(innerWidth * DPR); H = cv.height = Math.round(innerHeight * DPR);
+}
+addEventListener('resize', resize); resize();
+const rgba = ([r, gg, b], a) => `rgba(${r},${gg},${b},${Math.max(0, Math.min(1, a))})`;
+const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+
+// Layout, in fractions of the screen.
+const L = {
+  horizon: 0.70,                   // the stage floor's far edge
+  voiceX0: 0.30, voiceX1: 0.66,    // the voice's trail, ending at the singer
+  pitchLo: 60, pitchHi: 86,
+  keysX: [0.07, 0.24],
+  guitarX: [0.79, 0.92],
+};
+const pitchY = (p, lo = L.pitchLo, hi = L.pitchHi) => H * (0.62 - 0.44 * (p - lo) / (hi - lo));
+
+function glowLine(pts, color, width, alpha, blur) {
+  g.save();
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const [w, a, b] of [[width * 4, alpha * 0.12, blur * 2], [width * 1.8, alpha * 0.35, blur], [width, alpha, 0]]) {
+    g.strokeStyle = rgba(color, a); g.lineWidth = w; g.shadowColor = rgba(color, a); g.shadowBlur = b;
+    g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
+  }
+  g.restore();
+}
+function orb(x, y, r, color, alpha) {
+  const gr = g.createRadialGradient(x, y, 0, x, y, r);
+  gr.addColorStop(0, rgba([255, 255, 255], alpha));
+  gr.addColorStop(0.18, rgba(color, alpha * 0.9));
+  gr.addColorStop(1, rgba(color, 0));
+  g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+}
+
+function draw(t) {
+  const s = section(t), lift = s.lift ? 1 : 0;
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#030308'; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'lighter';
+  const hz = H * L.horizon, cx = W / 2;
+
+  // Stage light: two soft beams from above, opening up in the choruses.
+  for (const side of [-1, 1]) {
+    const open = 0.25 + 0.75 * presence('guitar', t);
+    const gr = g.createLinearGradient(0, 0, 0, hz);
+    gr.addColorStop(0, rgba([120, 100, 255], 0.10 * open)); gr.addColorStop(1, rgba([120, 100, 255], 0));
+    g.fillStyle = gr; g.beginPath();
+    g.moveTo(cx + side * W * 0.12, 0); g.lineTo(cx + side * W * 0.18, 0);
+    g.lineTo(cx + side * W * (0.02 + 0.30 * open), hz); g.lineTo(cx - side * W * 0.04, hz); g.fill();
+  }
+
+  // ---- BASS: the floor. A deep, slow glow that swells with every bass note. ----
+  const bp = presence('bass', t);
+  let swell = 0;
+  for (const e of events('bass', t - 2, t)) swell = Math.max(swell, Math.exp(-(t - e.t) * 2.2) * (0.6 + 0.4 * rand(e.note)));
+  if (bp > 0.01) {
+    const amp = bp * (0.35 + 0.65 * swell);
+    const gr = g.createRadialGradient(cx, H * 1.05, 0, cx, H * 1.05, W * (0.45 + 0.15 * amp));
+    gr.addColorStop(0, rgba(COLOR.bass, 0.55 * amp)); gr.addColorStop(0.5, rgba(COLOR.bass, 0.16 * amp)); gr.addColorStop(1, rgba(COLOR.bass, 0));
+    g.fillStyle = gr; g.fillRect(0, hz - H * 0.1, W, H);
+    // The horizon itself bows down under the weight of each note.
+    const pts = [];
+    for (let i = 0; i <= 80; i++) {
+      const u = i / 80, x = W * u, d = Math.sin(Math.PI * u);
+      pts.push([x, hz + d * d * H * 0.035 * amp + Math.sin(u * 9 + t * 0.7) * 2 * DPR]);
+    }
+    glowLine(pts, COLOR.bass, 2 * DPR, 0.25 + 0.6 * amp, 18 * DPR);
+  }
+  // Floor lines in perspective, lit faintly by the bass.
+  g.strokeStyle = rgba([150, 160, 255], 0.05 + 0.10 * bp * swell); g.lineWidth = DPR;
+  for (let i = -8; i <= 8; i++) { g.beginPath(); g.moveTo(cx + i * W * 0.012, hz); g.lineTo(cx + i * W * 0.14, H); g.stroke(); }
+  for (let k = 1; k < 6; k++) { const y = hz + (H - hz) * Math.pow(k / 6, 1.8); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+
+  // ---- DRUMS: sharp, short, percussive. Kick = a shockwave across the floor; snare = a
+  // pillar of light that cracks up from the stage; hi-hats = tiny sparks above. ----
+  for (const e of events('kick', t - 0.9, t)) {
+    const a = t - e.t, k = ease(a / 0.9);
+    const rx = W * (0.04 + 0.55 * k), ry = rx * 0.16;
+    g.save(); g.strokeStyle = rgba(COLOR.drums, 0.9 * (1 - k)); g.lineWidth = (5 - 4 * k) * DPR;
+    g.shadowColor = rgba(COLOR.drums, 0.9); g.shadowBlur = 24 * DPR;
+    g.beginPath(); g.ellipse(cx, hz + H * 0.07, rx, ry, 0, 0, Math.PI * 2); g.stroke(); g.restore();
+    if (a < 0.12) orb(cx, hz + H * 0.07, W * 0.08, COLOR.drums, 0.7 * (1 - a / 0.12));
+  }
+  for (const e of events('snare', t - 0.5, t)) {
+    const a = t - e.t, f = Math.exp(-a * (e.soft ? 14 : 8)) * (e.soft ? 0.5 : 1);
+    const x = cx + e.side * W * 0.24, top = hz - H * (0.25 + 0.3 * ease(a / 0.15));
+    const gr = g.createLinearGradient(0, top, 0, hz);
+    gr.addColorStop(0, rgba(COLOR.drums, 0)); gr.addColorStop(1, rgba(COLOR.drums, 0.85 * f));
+    g.fillStyle = gr; g.fillRect(x - W * 0.006, top, W * 0.012, hz - top);
+    orb(x, hz, W * 0.05, COLOR.drums, 0.8 * f);
+  }
+  for (const e of events('hat', t - 0.25, t)) {
+    const a = t - e.t, f = Math.exp(-a * 18);
+    const x = W * (0.30 + 0.40 * e.x), y = H * (0.10 + 0.04 * Math.sin(e.x * 20));
+    g.strokeStyle = rgba([235, 248, 255], 0.9 * f); g.lineWidth = 1.4 * DPR;
+    const r = (6 + 10 * a) * DPR;
+    g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); g.stroke();
+  }
+
+  // ---- VOICE: one flowing ribbon at the centre. Its height is the pitch being sung,
+  // so you can follow the melody; it breaks when the singer breathes. ----
+  const vx0 = W * L.voiceX0, vx1 = W * L.voiceX1, span = 3.2;
+  let seg = [];
+  const flush = () => { if (seg.length > 1) {
+      for (let i = 1; i < seg.length; i++) {
+        const [x0, y0, l0] = seg[i - 1], [x1, y1] = seg[i];
+        const fade = (x1 - vx0) / (vx1 - vx0);
+        g.save(); g.lineCap = 'round'; g.shadowColor = rgba(COLOR.vocals, 0.8); g.shadowBlur = 20 * DPR;
+        g.strokeStyle = rgba(COLOR.vocals, (0.15 + 0.85 * l0) * fade * fade); g.lineWidth = (2 + 9 * l0) * DPR;
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.restore();
+      }
+    } seg = []; };
+  for (let i = 0; i <= 160; i++) {
+    const u = i / 160, tt = t - span * (1 - u), v = voice(tt);
+    if (!v) { flush(); continue; }
+    seg.push([vx0 + (vx1 - vx0) * u, pitchY(v.pitch), v.loud]);
+  }
+  flush();
+  const vNow = voice(t);
+  if (vNow) orb(vx1, pitchY(vNow.pitch), W * (0.035 + 0.03 * vNow.loud), COLOR.vocals, 0.9 * vNow.loud);
+
+  // ---- GUITAR: six strings at the right. A strum sweeps across them and they ring. ----
+  const gp = presence('guitar', t);
+  if (gp > 0.01) {
+    const strums = events('strum', t - 1.2, t);
+    for (let k = 0; k < 6; k++) {
+      const x = W * (L.guitarX[0] + (L.guitarX[1] - L.guitarX[0]) * k / 5);
+      let amp = 0, phase = 0;
+      for (const e of strums) {
+        const delay = (e.down ? k : 5 - k) * 0.012, a = t - e.t - delay;
+        if (a < 0) continue;
+        const v = Math.exp(-a * 3.2) * (e.down ? 1 : 0.7);
+        if (v > amp) { amp = v; phase = a; }
+      }
+      const pts = [], y0 = H * 0.24, y1 = hz - H * 0.02, f = 9 + k * 1.7;
+      for (let i = 0; i <= 40; i++) {
+        const u = i / 40;
+        const d = Math.sin(Math.PI * u) * amp * Math.sin(phase * f * 6.28 + u * 0.4) * W * 0.012;
+        pts.push([x + d + (u - 0.5) * W * 0.02, y0 + (y1 - y0) * u]);
+      }
+      glowLine(pts, COLOR.guitar, (0.8 + 0.4 * (5 - k) / 5) * DPR, gp * (0.25 + 0.75 * amp), 14 * DPR);
+    }
+  }
+
+  // ---- PIANO: notes of light at the left, at their pitch, linked as they are played. ----
+  const keys = events('key', t - 2.4, t);
+  let prev = null;
+  for (const e of keys) {
+    const a = t - e.t, f = Math.exp(-a * 1.3);
+    const x = W * (L.keysX[0] + (L.keysX[1] - L.keysX[0]) * (((e.note % 12) + 0.5) / 12));
+    const y = pitchY(e.note, 50, 82);
+    if (prev && t - prev.t < 0.8) {
+      g.strokeStyle = rgba(COLOR.keys, 0.25 * f); g.lineWidth = DPR;
+      g.beginPath(); g.moveTo(prev.x, prev.y); g.lineTo(x, y); g.stroke();
+    }
+    orb(x, y, W * (0.012 + 0.02 * Math.exp(-a * 6)), COLOR.keys, 0.95 * f);
+    prev = { x, y, t: e.t };
+  }
+
+  // ---- Names: the first time a part enters, its name fades in beside it. ----
+  const spots = {
+    vocals: () => [vx1 + W * 0.03, vNow ? pitchY(vNow.pitch) : H * 0.4],
+    drums: () => [cx + W * 0.27, hz - H * 0.32],
+    bass: () => [cx, hz + H * 0.14],
+    guitar: () => [W * (L.guitarX[0] + L.guitarX[1]) / 2, H * 0.20],
+    keys: () => [W * (L.keysX[0] + L.keysX[1]) / 2, H * 0.20],
+  };
+  g.globalCompositeOperation = 'source-over';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `500 ${12 * DPR}px Unbounded, system-ui`;
+  for (const p of PARTS) {
+    const first = SECTIONS.find((sec) => sec.parts.includes(p.id));
+    const a = t - first.from;
+    if (a < 0 || a > 4.5) continue;
+    const alpha = Math.min(1, a / 0.5) * Math.min(1, (4.5 - a) / 1);
+    const [x, y] = spots[p.id]();
+    g.fillStyle = rgba(p.color, 0.9 * alpha);
+    g.fillText(p.label.toUpperCase(), x, y);
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// The panel: which parts play when (what musicd would detect), and section buttons.
+// ---------------------------------------------------------------------------------------
+const lanes = document.getElementById('lanes');
+const heads = [];
+for (const p of PARTS) {
+  const name = document.createElement('i'); name.textContent = p.label; name.style.color = rgba(p.color, 0.9);
+  const lane = document.createElement('div'); lane.className = 'lane';
+  for (const sec of SECTIONS) if (sec.parts.includes(p.id)) {
+    const d = document.createElement('div');
+    d.style.left = `${sec.from / LOOP * 100}%`; d.style.width = `${(sec.to - sec.from) / LOOP * 100}%`; d.style.background = rgba(p.color, 1);
+    lane.append(d);
+  }
+  const head = document.createElement('span'); head.className = 'head'; lane.append(head); heads.push(head);
+  lanes.append(name, lane);
+}
+const secBox = document.getElementById('sections');
+const secButtons = SECTIONS.map((sec) => {
+  const b = document.createElement('button'); b.textContent = sec.name;
+  b.style.left = `${sec.from / LOOP * 100}%`; b.style.width = `calc(${(sec.to - sec.from) / LOOP * 100}% - 3px)`;
+  b.onclick = () => { clock = sec.from; };
+  secBox.append(b); return b;
+});
+
+const params = new URLSearchParams(location.search);
+let clock = Number(params.get('t') ?? 0), paused = params.has('t'), last = performance.now();
+if (params.has('nohud')) document.getElementById('hud').classList.add('hidden');
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { paused = !paused; e.preventDefault(); }
+  if (e.code === 'KeyH') document.getElementById('hud').classList.toggle('hidden');
+});
+function frame(now) {
+  if (!paused) clock = (clock + Math.max(0, Math.min(0.1, (now - last) / 1000))) % LOOP;
+  last = now;
+  draw(clock);
+  const s = section(clock);
+  document.getElementById('sec').textContent = s.name;
+  document.getElementById('time').textContent = `${Math.floor(clock / 60)}:${String(Math.floor(clock % 60)).padStart(2, '0')}`;
+  for (const h of heads) h.style.left = `${clock / LOOP * 100}%`;
+  secButtons.forEach((b, i) => b.classList.toggle('on', SECTIONS[i] === s));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

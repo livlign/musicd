@@ -2,7 +2,7 @@
   "name": "musicd",
   "short_name": "musicd",
   "description": "Play any song on your computer and watch it become a landscape of light.",
-  "start_url": "./",
+  "start_url": "./app.html",
   "display": "fullscreen",
   "background_color": "#030308",
   "theme_color": "#030308",

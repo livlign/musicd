@@ -64,7 +64,8 @@ npm run build    # static site in dist/
 
 ## Deploy
 
-`dist/` is a static site. Pushing to `main` builds it and publishes it to GitHub Pages
+`dist/` is a static site: `index.html` is the landing page (web version or desktop app, how to use,
+about) and `app.html` is musicd itself. The desktop app opens `app.html` directly. Pushing to `main` builds it and publishes it to GitHub Pages
 (`.github/workflows/deploy.yml`) at https://livlign.github.io/musicd/.
 
 Multi-threaded WASM (the CPU fallback) needs cross-origin isolation:

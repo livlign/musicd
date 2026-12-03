@@ -1,0 +1,19 @@
+[package]
+name = "musicd"
+version = "0.1.0"
+description = "Drop in a song, watch every part of it perform."
+edition = "2021"
+
+[lib]
+name = "musicd_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libpulse-binding = "2"
+libpulse-simple-binding = "2"

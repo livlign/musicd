@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>musicd · mark concepts (record, not pizza)</title>
+<style>
+  @font-face { font-family: 'Unbounded'; src: url('../../public/fonts/unbounded-500.woff2') format('woff2'); font-weight: 500; }
+  body { margin: 0; background: #030308; color: #e6e9f5; font: 14px/1.5 system-ui, sans-serif; padding: 28px; }
+  h1 { font: 500 18px 'Unbounded', system-ui; margin: 0 0 4px; }
+  p.lede { color: #8d93ad; margin: 0 0 24px; max-width: 760px; }
+  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .card { border: 1px solid rgba(150,170,255,.14); border-radius: 16px; padding: 18px; background: rgba(255,255,255,.015); }
+  .card h2 { font: 500 13px 'Unbounded', system-ui; margin: 0 0 2px; letter-spacing: .02em; }
+  .card small { color: #8d93ad; display: block; min-height: 3em; }
+  .big { width: 100%; aspect-ratio: 1; display: block; margin: 10px 0 14px; }
+  .sizes { display: flex; align-items: end; gap: 14px; }
+  .sizes div { text-align: center; color: #8d93ad; font-size: 11px; }
+  .tab { display: inline-flex; align-items: center; gap: 6px; background: #1d1e2b; border-radius: 8px 8px 0 0; padding: 6px 10px; font-size: 12px; margin-top: 12px; }
+  .lockup { display: flex; align-items: center; gap: 10px; margin-top: 12px; font: 500 22px 'Unbounded', system-ui; letter-spacing: -.02em; }
+</style>
+</head>
+<body>
+<h1>musicd mark: simple and bold, or crafted and rich?</h1>
+<p class="lede">What made it read as pizza: straight cuts from the centre (slices) and one slice pulled out (the wedge), with no label.
+Each concept keeps a whole record (no cuts) and adds what says "vinyl" at a glance: fine grooves, a centre label with a spindle hole,
+and a shine sweeping across the grooves. Shown large, at app-icon / favicon sizes, in a tab and beside the name.</p>
+<div class="row" id="row"></div>
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const CYAN = '#8fe8ff', INDIGO = '#6a5cf0', CORE = '#dffaff';
+
+function grooves(r0, r1, step, op) {
+  let s = '';
+  for (let r = r0; r <= r1; r += step) s += `<circle r="${r.toFixed(1)}" fill="none" stroke="rgba(170,190,255,${op})" stroke-width="0.5"/>`;
+  return s;
+}
+// Shine: two opposite soft arcs of light across the grooves (how vinyl catches light).
+function sheen(id, angle = -35, op = 0.16) {
+  return `<g transform="rotate(${angle})" filter="url(#${id}soft)">
+    <path d="M0 0 L-28 -96 A100 100 0 0 1 28 -96 Z" fill="#cfe2ff" opacity="${op}"/>
+    <path d="M0 0 L-28 96 A100 100 0 0 0 28 96 Z" fill="#cfe2ff" opacity="${op * 0.7}"/></g>`;
+}
+function defs(id) {
+  return `<defs>
+    <radialGradient id="${id}rec" r="1"><stop offset="0" stop-color="#1c1f36"/><stop offset=".6" stop-color="#10111f"/><stop offset="1" stop-color="#0a0b15"/></radialGradient>
+    <linearGradient id="${id}lab" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${CYAN}"/><stop offset="1" stop-color="${INDIGO}"/></linearGradient>
+    <radialGradient id="${id}glow" r="1"><stop offset=".85" stop-color="${INDIGO}" stop-opacity="0"/><stop offset=".97" stop-color="${INDIGO}" stop-opacity=".55"/><stop offset="1" stop-color="${INDIGO}" stop-opacity="0"/></radialGradient>
+    <filter id="${id}soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+    <filter id="${id}bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+    <clipPath id="${id}disc"><circle r="99"/></clipPath>
+    <radialGradient id="${id}beam" cx="0" cy="0" r="100" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="${CORE}" stop-opacity=".95"/><stop offset=".55" stop-color="${CYAN}" stop-opacity=".55"/><stop offset="1" stop-color="${INDIGO}" stop-opacity="0.05"/></radialGradient>
+  </defs>`;
+}
+const play = (cx, s, fill) => `<path d="M${cx - s * 0.42} ${-s * 0.55} L${cx + s * 0.58} 0 L${cx - s * 0.42} ${s * 0.55} Z" fill="${fill}" stroke="${fill}" stroke-width="${s * 0.14}" stroke-linejoin="round"/>`;
+
+
+// A living groove: one groove drawn as a sound wave that swells and fades round the disc.
+function livingGroove(id, r, small) {
+  const pts = [];
+  const N = small ? 90 : 360;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, a = -Math.PI * 0.95 + u * Math.PI * 1.55;       // ~280° of the circle
+    const env = Math.pow(Math.sin(Math.PI * u), 1.6);
+    const wave = small ? Math.sin(u * 40) : (Math.sin(u * 95) * 0.6 + Math.sin(u * 61 + 1.3) * 0.4);
+    const rr = r + wave * env * (small ? 7 : 5.5);
+    pts.push(`${(rr * Math.cos(a)).toFixed(2)},${(rr * Math.sin(a)).toFixed(2)}`);
+  }
+  return `<linearGradient id="${id}wave" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${INDIGO}" stop-opacity=".2"/><stop offset=".5" stop-color="${CYAN}"/><stop offset="1" stop-color="${INDIGO}" stop-opacity=".2"/></linearGradient>
+    <polyline points="${pts.join(' ')}" fill="none" stroke="url(#${id}wave)" stroke-width="${small ? 5 : 1.8}" stroke-linejoin="round" ${small ? '' : `filter="drop-shadow(0 0 3px ${CYAN})"`}/>`;
+}
+// A rounded triangle label pointing right (play), with the spindle hole at its centre.
+function playLabel(id, s, small) {
+  const r = s, pts = [0, 1, 2].map((k) => { const a = (k * 2 * Math.PI) / 3; return [r * Math.cos(a), r * Math.sin(a)]; });
+  const d = `M${pts[0]} L${pts[1]} L${pts[2]} Z`;
+  return `<path d="${d}" fill="url(#${id}lab)" stroke="url(#${id}lab)" stroke-width="${s * 0.45}" stroke-linejoin="round" transform="translate(${s * 0.12} 0)"/>
+    ${small ? '' : `<circle r="2.6" fill="#0b0c18"/>`}`;
+}
+
+
+// A play triangle pointing right, centroid on the spindle (0,0). r = circumradius,
+// rc = corner radius, bow = how far the sides bow outward (0 = straight).
+function playPath(r, rc, bow = 0) {
+  const V = [0, 1, 2].map((k) => { const a = (k * 2 * Math.PI) / 3; return [r * Math.cos(a), r * Math.sin(a)]; });
+  const d = rc / Math.tan(Math.PI / 6);              // how far a 60° corner's arc starts from the vertex
+  const toward = (a, b, dist) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return [a[0] + dx / l * dist, a[1] + dy / l * dist]; };
+  let path = '';
+  for (let k = 0; k < 3; k++) {
+    const v = V[k], prev = V[(k + 2) % 3], next = V[(k + 1) % 3];
+    const p0 = toward(v, prev, d), p1 = toward(v, next, d);
+    if (k === 0) path += `M${p0[0].toFixed(2)} ${p0[1].toFixed(2)}`;
+    else {
+      // the side from the previous corner to this one, bowed outward
+      const a = toward(prev, v, d), mid = [(a[0] + p0[0]) / 2, (a[1] + p0[1]) / 2], l = Math.hypot(mid[0], mid[1]);
+      const c = [mid[0] + (mid[0] / l) * bow, mid[1] + (mid[1] / l) * bow];
+      path += ` Q${c[0].toFixed(2)} ${c[1].toFixed(2)} ${p0[0].toFixed(2)} ${p0[1].toFixed(2)}`;
+    }
+    path += ` Q${v[0].toFixed(2)} ${v[1].toFixed(2)} ${p1[0].toFixed(2)} ${p1[1].toFixed(2)}`;
+  }
+  const a = toward(V[2], V[0], d), p0 = toward(V[0], V[2], d), mid = [(a[0] + p0[0]) / 2, (a[1] + p0[1]) / 2], l = Math.hypot(mid[0], mid[1]);
+  path += ` Q${(mid[0] + mid[0] / l * bow).toFixed(2)} ${(mid[1] + mid[1] / l * bow).toFixed(2)} ${p0[0].toFixed(2)} ${p0[1].toFixed(2)} Z`;
+  return path;
+}
+function record(id, small) {
+  return `${defs(id)}
+    <linearGradient id="${id}tip" x1="1" y1="0.5" x2="0" y2="0.5"><stop offset="0" stop-color="${CORE}"/><stop offset=".35" stop-color="${CYAN}"/><stop offset="1" stop-color="${INDIGO}"/></linearGradient>
+    <radialGradient id="${id}lit" cx="${small ? 30 : 30}" cy="0" r="80" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff"/><stop offset=".25" stop-color="${CYAN}"/><stop offset="1" stop-color="${INDIGO}"/></radialGradient>
+    <linearGradient id="${id}hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <circle r="104" fill="url(#${id}glow)"/>
+    <circle r="99" fill="url(#${id}rec)"/>
+    ${small ? '' : grooves(48, 96, 2.2, 0.07)}
+    <circle r="99" fill="none" stroke="rgba(170,195,255,.25)" stroke-width="1"/>
+    ${sheen(id, -35, small ? 0.08 : 0.14)}`;
+}
+const hole = (small, fill = '#0b0c18') => small ? '' : `<circle r="2.6" fill="${fill}"/>`;
+
+
+// A triangle with rounded corners through any three vertices.
+function triPath(V, rc) {
+  const toward = (a, b, dist) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return [a[0] + dx / l * dist, a[1] + dy / l * dist]; };
+  let d = '';
+  for (let k = 0; k < 3; k++) {
+    const v = V[k], prev = V[(k + 2) % 3], next = V[(k + 1) % 3];
+    const ang = Math.acos(((prev[0] - v[0]) * (next[0] - v[0]) + (prev[1] - v[1]) * (next[1] - v[1])) / (Math.hypot(prev[0] - v[0], prev[1] - v[1]) * Math.hypot(next[0] - v[0], next[1] - v[1])));
+    const off = rc / Math.tan(ang / 2);
+    const p0 = toward(v, prev, off), p1 = toward(v, next, off);
+    d += `${k ? 'L' : 'M'}${p0[0].toFixed(2)} ${p0[1].toFixed(2)} Q${v[0]} ${v[1]} ${p1[0].toFixed(2)} ${p1[1].toFixed(2)} `;
+  }
+  return d + 'Z';
+}
+
+const CONCEPTS = [
+  {
+    name: 'P3 · Printed label',
+    note: 'P2 with fine printed rings on the label, so it belongs to the record instead of sitting on it.',
+    svg: (id, small) => { const r = small ? 50 : 42, path = playPath(r, r * 0.2, r * 0.09);
+      return `${record(id, small)}<clipPath id="${id}pl"><path d="${path}"/></clipPath>
+        <path d="${path}" fill="url(#${id}tip)"/>
+        ${small ? '' : `<g clip-path="url(#${id}pl)">${[8, 12, 26, 29].map((rr) => `<circle r="${rr}" fill="none" stroke="#0b0c18" stroke-opacity=".22" stroke-width=".7"/>`).join('')}</g>
+        <path d="${path}" fill="url(#${id}hi)" opacity=".35"/>`}${hole(small)}`; },
+  },
+  {
+    name: 'S · Bursting out',
+    note: 'Simple, one bold idea: the play button is too big for the record; its tip breaks out past the rim, as if the music escapes and becomes light.',
+    svg: (id, small) => {
+      const R0 = 76, cx = -22;                        // the record, shifted left to make room for the tip
+      const tri = triPath([[-30 - cx * 0, -50], [118 + cx, 0], [-30, 50]].map(([x, y]) => [x, y]), small ? 9 : 7);
+      return `${defs(id)}
+        <linearGradient id="${id}burst" x1="-30" y1="0" x2="${96}" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${INDIGO}"/><stop offset=".6" stop-color="${CYAN}"/><stop offset="1" stop-color="${CORE}"/></linearGradient>
+        <g transform="translate(${cx} 0)">
+          <circle r="${R0 + 4}" fill="url(#${id}glow)"/>
+          <circle r="${R0}" fill="url(#${id}rec)"/>
+          ${small ? '' : grooves(30, R0 - 3, 2.2, 0.08)}
+          <circle r="${R0}" fill="none" stroke="rgba(170,195,255,.25)" stroke-width="1"/>
+          ${small ? '' : `<path d="${tri}" fill="${CYAN}" opacity=".45" filter="url(#${id}soft)"/>`}
+          <path d="${tri}" fill="url(#${id}burst)"/>
+          ${small ? '' : `<circle r="2.4" fill="#0b0c18"/>`}
+        </g>`;
+    },
+  },
+  {
+    name: 'R · Crafted vinyl',
+    note: 'Sophisticated: P3 finished as a real object. Glossy vinyl with a holographic sheen, track gaps, a bevelled rim and a glowing label.',
+    svg: (id, small) => {
+      const r = small ? 50 : 40, path = playPath(r, r * 0.2, r * 0.09);
+      // grooves with gaps between tracks
+      let g = '';
+      if (!small) for (let rr = 46; rr <= 95; rr += 1.6) { if ([58, 70, 83].some((t) => Math.abs(rr - t) < 1.2)) continue; g += `<circle r="${rr.toFixed(1)}" fill="none" stroke="rgba(180,195,255,.075)" stroke-width=".45"/>`; }
+      return `${defs(id)}
+        <linearGradient id="${id}tip" x1="1" y1="0.5" x2="0" y2="0.5"><stop offset="0" stop-color="${CORE}"/><stop offset=".35" stop-color="${CYAN}"/><stop offset="1" stop-color="${INDIGO}"/></linearGradient>
+        <linearGradient id="${id}hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+        <linearGradient id="${id}holo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7ad9" stop-opacity="0"/><stop offset=".35" stop-color="#ff7ad9" stop-opacity=".18"/><stop offset=".5" stop-color="#8fe8ff" stop-opacity=".28"/><stop offset=".65" stop-color="#b6ff9e" stop-opacity=".12"/><stop offset="1" stop-color="#b6ff9e" stop-opacity="0"/></linearGradient>
+        <linearGradient id="${id}bevel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dfe8ff" stop-opacity=".7"/><stop offset=".5" stop-color="#dfe8ff" stop-opacity=".05"/><stop offset="1" stop-color="#dfe8ff" stop-opacity=".35"/></linearGradient>
+        <circle r="104" fill="url(#${id}glow)"/>
+        <circle r="99" fill="url(#${id}rec)"/>
+        ${g}
+        ${small ? '' : `<g clip-path="url(#${id}disc)" filter="url(#${id}soft)"><path d="M-70 -95 L-20 -100 L70 95 L20 100 Z" fill="url(#${id}holo)"/></g>`}
+        ${sheen(id, -35, small ? 0.08 : 0.12)}
+        <circle r="98.5" fill="none" stroke="url(#${id}bevel)" stroke-width="${small ? 2 : 1.4}"/>
+        <circle r="44" fill="none" stroke="rgba(170,195,255,.12)" stroke-width=".6"/>
+        <clipPath id="${id}pl"><path d="${path}"/></clipPath>
+        ${small ? '' : `<path d="${path}" fill="${CYAN}" opacity=".35" filter="url(#${id}soft)"/>`}
+        <path d="${path}" fill="url(#${id}tip)"/>
+        ${small ? '' : `<g clip-path="url(#${id}pl)">${[8, 12, 26, 29].map((rr) => `<circle r="${rr}" fill="none" stroke="#0b0c18" stroke-opacity=".22" stroke-width=".7"/>`).join('')}</g>
+        <path d="${path}" fill="url(#${id}hi)" opacity=".35"/><circle r="2.6" fill="#0b0c18"/>`}`;
+    },
+  },
+];
+
+const row = document.getElementById('row');
+let n = 0;
+function mark(c, size, small) {
+  if (c.name === 'Current') {
+    const img = document.createElement('img');
+    img.src = size > 100 ? 'mark-1024.png' : '../../public/favicon.svg';
+    img.width = img.height = size;
+    if (size > 100) img.className = 'big';
+    return img;
+  }
+  const id = 'm' + n++;
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '-110 -110 220 220');
+  svg.setAttribute('width', size); svg.setAttribute('height', size);
+  svg.innerHTML = c.svg(id, small);
+  if (size > 100) svg.setAttribute('class', 'big');
+  return svg;
+}
+for (const c of CONCEPTS) {
+  const card = document.createElement('div'); card.className = 'card';
+  card.innerHTML = `<h2>${c.name}</h2><small>${c.note}</small>`;
+  card.append(mark(c, 400, false));
+  const sizes = document.createElement('div'); sizes.className = 'sizes';
+  for (const s of [64, 32, 16]) { const d = document.createElement('div'); d.append(mark(c, s, s <= 32)); d.append(Object.assign(document.createElement('div'), { textContent: s + 'px' })); sizes.append(d); }
+  card.append(sizes);
+  const tab = document.createElement('div'); tab.className = 'tab'; tab.append(mark(c, 16, true), 'musicd'); card.append(tab);
+  const lock = document.createElement('div'); lock.className = 'lockup'; lock.append(mark(c, 40, false), 'musicd'); card.append(lock);
+  row.append(card);
+}
+</script>
+</body>
+</html>

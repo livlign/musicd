@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>musicd · mock-up 2: one form</title>
+<style>
+  @font-face { font-family: 'Unbounded'; src: url('../../public/fonts/unbounded-500.woff2') format('woff2'); font-weight: 500; }
+  :root { --text: #e6e9f5; --muted: #8d93ad; --hair: rgba(150,170,255,.14); }
+  html, body { margin: 0; height: 100%; background: #030308; overflow: hidden; color: var(--text);
+    font: 13px/1.4 ui-sans-serif, system-ui, sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(760px, calc(100vw - 32px));
+    padding: 12px 16px 12px; border: 1px solid var(--hair); border-radius: 16px; background: rgba(10,11,22,.62);
+    backdrop-filter: blur(14px); }
+  .hud.hidden { display: none; }
+  .top { display: flex; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+  .top b { font: 500 12px 'Unbounded', system-ui; letter-spacing: .04em; }
+  .top span { color: var(--muted); font-size: 12px; }
+  .top .keys { margin-left: auto; }
+  .lanes { position: relative; display: grid; grid-template-columns: 62px 1fr; row-gap: 4px; column-gap: 10px; align-items: center; }
+  .lanes i { font-style: normal; color: var(--muted); font-size: 11px; text-align: right; }
+  .lane { position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.04); }
+  .lane div { position: absolute; top: 0; bottom: 0; border-radius: 3px; opacity: .8; }
+  .head { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; border-radius: 1px; pointer-events: none; }
+  .sections { display: grid; grid-template-columns: 62px 1fr; column-gap: 10px; margin-top: 8px; }
+  .sections > div { position: relative; height: 22px; }
+  .sections button { position: absolute; top: 0; height: 22px; font: 11px system-ui; color: var(--muted); background: transparent;
+    border: 1px solid var(--hair); border-radius: 6px; cursor: pointer; padding: 0; overflow: hidden; white-space: nowrap; }
+  .sections button.on { color: var(--text); border-color: rgba(200,210,255,.45); }
+  .note { position: fixed; top: 16px; left: 18px; font: 500 15px 'Unbounded', system-ui; letter-spacing: -.01em; }
+  .note small { display: block; font: 12px system-ui; color: var(--muted); letter-spacing: 0; margin-top: 4px; max-width: 420px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="note">musicd · mock-up 2: one form<small>A simulated song, not real audio. Every part grows from one heart, is made of the
+  same light and shares one palette that follows the chords; each kick's wave passes through all of them.</small></div>
+<div class="hud" id="hud">
+  <div class="top"><b id="sec">intro</b><span id="time">0:00</span><span class="keys">Space pause · H hide this · click a section to jump</span></div>
+  <div class="lanes" id="lanes"></div>
+  <div class="sections"><span></span><div id="sections"></div></div>
+</div>
+<script>
+// ---------------------------------------------------------------------------------------
+// A simulated song (120 bpm, 72 s loop). Everything on screen is a pure function of the
+// time t, so any moment can be shown exactly (?t=30 freezes there).
+// ---------------------------------------------------------------------------------------
+const BEAT = 0.5, BAR = 2, LOOP = 72;
+const SECTIONS = [
+  { name: 'intro',      from: 0,  to: 8,  parts: ['bass', 'keys'] },
+  { name: 'verse',      from: 8,  to: 24, parts: ['bass', 'keys', 'drums', 'vocals'] },
+  { name: 'chorus',     from: 24, to: 40, parts: ['bass', 'keys', 'drums', 'vocals', 'guitar'], lift: 1 },
+  { name: 'breakdown',  from: 40, to: 48, parts: ['keys', 'vocals'] },
+  { name: 'build',      from: 48, to: 56, parts: ['keys', 'drums', 'bass'], build: true },
+  { name: 'last chorus',from: 56, to: 72, parts: ['bass', 'keys', 'drums', 'vocals', 'guitar'], lift: 1 },
+];
+const PARTS = [
+  { id: 'vocals', label: 'vocals', color: [255, 110, 190] },
+  { id: 'drums',  label: 'drums',  color: [190, 235, 255] },
+  { id: 'bass',   label: 'bass',   color: [255, 140, 60] },
+  { id: 'guitar', label: 'guitar', color: [255, 210, 120] },
+  { id: 'keys',   label: 'piano',  color: [120, 170, 255] },
+];
+const COLOR = Object.fromEntries(PARTS.map((p) => [p.id, p.color]));
+const section = (t) => SECTIONS.find((s) => t >= s.from && t < s.to) ?? SECTIONS[0];
+const plays = (part, t) => t >= 0 && section(t).parts.includes(part);
+/** 0..1: how present a part is, with short fades in and out. */
+function presence(part, t) {
+  let v = 0;
+  for (let k = 0; k <= 6; k++) if (plays(part, t - k * 0.08)) v += (7 - k) / 28;
+  return Math.min(1, v);
+}
+const CHORDS = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]]; // C Am F G
+const chordAt = (t) => CHORDS[Math.floor(t / BAR) % 4];
+const rand = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+/** Events of one kind between t0 and t1, as { t, ... }. */
+function events(kind, t0, t1) {
+  const out = [];
+  const first = Math.max(0, Math.floor(t0 / BEAT / 4)), last = Math.floor(t1 / BEAT / 4);
+  for (let q = first * 4; q <= last * 4 + 3; q++) {            // q = 16th-note slot index / 2 → eighths
+    for (const sub of [0, 0.5]) {
+      const et = (q + sub) * BEAT;
+      if (et < t0 || et > t1) continue;
+      const beatInBar = (q % 4) + sub, s = section(et);
+      const add = (o) => out.push({ t: et, ...o });
+      if (kind === 'kick' && plays('drums', et)) {
+        if (beatInBar === 0 || beatInBar === 2 || (s.lift && beatInBar === 2.5)) add({});
+        if (s.build && et > 52 && sub === 0) add({});
+      }
+      if (kind === 'snare' && plays('drums', et)) {
+        if (beatInBar === 1 || beatInBar === 3) add({ side: beatInBar === 1 ? -1 : 1 });
+        if (s.build && et > 54) add({ side: sub ? 1 : -1, soft: true });
+      }
+      if (kind === 'hat' && plays('drums', et)) add({ x: rand(et * 3.1) });
+      if (kind === 'bass' && plays('bass', et) && (beatInBar === 0 || beatInBar === 2 || beatInBar === 3.5))
+        add({ note: chordAt(et)[0] - 24 });
+      if (kind === 'key' && plays('keys', et)) {
+        const k = Math.round(beatInBar * 2) % 8, ch = chordAt(et);
+        add({ note: ch[k % 3] + (k >= 4 ? 12 : 0) + (section(et).name === 'breakdown' && k % 2 ? 12 : 0) });
+      }
+      if (kind === 'strum' && plays('guitar', et) && (sub === 0 || beatInBar === 3.5)) add({ down: sub === 0 });
+    }
+  }
+  return out;
+}
+
+/** The singer: continuous pitch (MIDI) and loudness. Phrases of 1.5 bars, then a breath. */
+const PHRASE = [0, 2, 4, 4, 2, 4, 7, 5, 4, 2, 0, 2]; // scale steps, one per eighth for 1.5 bars
+const SCALE = [0, 2, 4, 5, 7, 9, 11];
+function voice(t) {
+  if (!plays('vocals', t)) return null;
+  const inPhrase = t % (BAR * 2);
+  if (inPhrase > BAR * 1.5) return null;
+  const i = Math.floor(inPhrase / (BEAT / 2)), frac = (inPhrase / (BEAT / 2)) % 1;
+  const phraseNo = Math.floor(t / (BAR * 2));
+  const step = (k) => PHRASE[Math.min(k, PHRASE.length - 1)] + (phraseNo % 2 ? 2 : 0) + (section(t).lift ? 2 : 0);
+  const midi = (s) => 67 + 12 * Math.floor(s / 7) + SCALE[((s % 7) + 7) % 7];
+  const a = midi(step(i)), b = midi(step(i + 1));
+  const glide = frac > 0.8 ? (frac - 0.8) / 0.2 : 0;                 // slide into the next note
+  const vib = Math.sin(t * 2 * Math.PI * 5.5) * 0.25 * Math.min(1, inPhrase / 0.6);
+  const loud = Math.min(1, inPhrase / 0.08) * Math.min(1, (BAR * 1.5 - inPhrase) / 0.15) * (0.75 + 0.25 * Math.sin(inPhrase * 3));
+  return { pitch: a + (b - a) * glide * glide * (3 - 2 * glide) + vib, loud };
+}
+
+// ---------------------------------------------------------------------------------------
+// Drawing: ONE form. Everything grows from a single centre, is made of the same light
+// (threads and points), takes its colour from one palette that follows the chords, and
+// the parts touch: the kick's wave travels out through all of them, the bass lights them.
+//
+//   core (bass)      the glowing heart; swells with each bass note and lights the rest
+//   voice            a ribbon orbiting the core; its distance from the centre is the pitch
+//   guitar           strings radiating from the core like petals; a strum sweeps round them
+//   piano            notes on a ring, placed like a clock of the 12 notes; a chord draws its shape
+//   drums            kick = a wave out from the core through everything; snare = the rim
+//                    flashes; hi-hats = sparks running round the outer edge
+// ---------------------------------------------------------------------------------------
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+let W, H, DPR, R;
+function resize() {
+  DPR = Math.min(2, devicePixelRatio || 1);
+  W = cv.width = Math.round(innerWidth * DPR); H = cv.height = Math.round(innerHeight * DPR);
+  R = Math.min(W, H) * 0.5;
+}
+addEventListener('resize', resize); resize();
+const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+const clamp = (x) => Math.max(0, Math.min(1, x));
+const rgba = ([r, gg, b], a) => `rgba(${r},${gg},${b},${clamp(a)})`;
+
+// One palette: a base hue that glides with the chords; each part is a variation of it.
+const CHORD_HUE = [262, 228, 300, 205]; // C Am F G
+function baseHue(t) {
+  const bar = Math.floor(t / BAR), u = clamp(((t % BAR) - (BAR - 0.4)) / 0.4);
+  const a = CHORD_HUE[((bar % 4) + 4) % 4], b = CHORD_HUE[(((bar + 1) % 4) + 4) % 4];
+  let d = ((b - a + 540) % 360) - 180;
+  return a + d * u * u * (3 - 2 * u);
+}
+let HUE = 260;
+const VARIANT = { bass: [0, 85, 52], vocals: [55, 95, 72], guitar: [95, 90, 66], keys: [-55, 85, 70], drums: [0, 40, 92] };
+const col = (part, a, dl = 0) => { const [dh, s, l] = VARIANT[part]; return `hsla(${HUE + dh},${s}%,${Math.min(100, l + dl)}%,${clamp(a)})`; };
+
+/** Outward push at radius r from the kicks' waves (in units of R). Connects all parts. */
+function push(r, t) {
+  let p = 0;
+  for (const e of events('kick', t - 1.2, t)) {
+    const a = t - e.t, front = 0.15 + 1.1 * ease(a / 1.1);
+    p += Math.exp(-((r - front) ** 2) / 0.004) * Math.exp(-a * 2.2) * 0.05;
+  }
+  return p;
+}
+const P = (ang, r) => [W / 2 + Math.cos(ang) * r * R, H / 2 + Math.sin(ang) * r * R];
+
+function thread(pts, part, width, alpha, blur = 16) {
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const [w, a, b, dl] of [[width * 3.5, alpha * 0.14, blur * 1.6, 0], [width, alpha, blur * 0.5, 12]]) {
+    g.strokeStyle = col(part, a, dl); g.lineWidth = w; g.shadowColor = col(part, a); g.shadowBlur = b * DPR;
+    g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
+  }
+  g.restore();
+}
+function point(x, y, r, part, alpha) {
+  const gr = g.createRadialGradient(x, y, 0, x, y, r);
+  gr.addColorStop(0, `hsla(${HUE},30%,98%,${clamp(alpha)})`);
+  gr.addColorStop(0.2, col(part, alpha * 0.9));
+  gr.addColorStop(1, col(part, 0));
+  g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+}
+
+function draw(t) {
+  HUE = baseHue(t);
+  const s = section(t);
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = `hsl(${HUE},45%,2.5%)`; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'lighter';
+  const cx = W / 2, cy = H / 2;
+
+  // ---- BASS: the heart. Its light is shared: everything glows more when it swells. ----
+  const bp = presence('bass', t);
+  let swell = 0;
+  for (const e of events('bass', t - 2, t)) swell = Math.max(swell, Math.exp(-(t - e.t) * 2.4) * (0.65 + 0.35 * rand(e.note)));
+  const heart = bp * (0.3 + 0.7 * swell);
+  const light = 0.55 + 0.45 * heart;                     // how lit the whole form is
+  {
+    const r = R * (0.10 + 0.05 * heart + 0.03 * (1 - bp));
+    const gr = g.createRadialGradient(cx, cy, 0, cx, cy, R * (0.55 + 0.25 * heart));
+    gr.addColorStop(0, col('bass', 0.18 + 0.5 * heart, 10));
+    gr.addColorStop(0.25, col('bass', 0.10 + 0.22 * heart));
+    gr.addColorStop(1, col('bass', 0));
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    // The heart itself: a ring of fine threads that breathes with the bass.
+    for (let k = 0; k < 3; k++) {
+      const pts = [];
+      for (let i = 0; i <= 90; i++) {
+        const a = (i / 90) * Math.PI * 2;
+        const rr = r / R + 0.012 * Math.sin(a * (3 + k) + t * (0.6 + k * 0.3)) * (0.4 + heart) + push(r / R, t);
+        pts.push(P(a, rr * (1 - k * 0.12)));
+      }
+      thread(pts, 'bass', (1.2 - k * 0.3) * DPR, (0.25 + 0.6 * heart) * (1 - k * 0.25) + 0.1, 20);
+    }
+  }
+
+  // ---- PIANO: a ring of the 12 notes. Each note lights its place; a chord draws its shape. ----
+  const ringR = 0.78;
+  const keyPos = (note, t2) => {
+    const ang = -Math.PI / 2 + ((note % 12) / 12) * Math.PI * 2;
+    const r = ringR + (Math.floor(note / 12) - 5) * 0.045;
+    return P(ang, r + push(r, t2));
+  };
+  const kp = presence('keys', t);
+  g.strokeStyle = col('keys', 0.07 * kp * light); g.lineWidth = DPR;
+  g.beginPath(); g.arc(cx, cy, ringR * R, 0, Math.PI * 2); g.stroke();
+  const keys = events('key', t - 2.2, t);
+  for (let i = 1; i < keys.length; i++) {
+    const a = t - keys[i].t, f = Math.exp(-a * 1.4);
+    const [x0, y0] = keyPos(keys[i - 1].note, t), [x1, y1] = keyPos(keys[i].note, t);
+    g.strokeStyle = col('keys', 0.35 * f * light); g.lineWidth = 1.2 * DPR;
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+  }
+  for (const e of keys) {
+    const a = t - e.t, f = Math.exp(-a * 1.3);
+    const [x, y] = keyPos(e.note, t);
+    point(x, y, R * (0.02 + 0.035 * Math.exp(-a * 5)), 'keys', 0.95 * f * light);
+  }
+
+  // ---- GUITAR: strings radiating from the heart like petals. A strum sweeps round them. ----
+  const gp = presence('guitar', t);
+  if (gp > 0.01) {
+    const strums = events('strum', t - 1.2, t), N = 12;
+    for (let k = 0; k < N; k++) {
+      const ang = -Math.PI / 2 + (k / N) * Math.PI * 2 + Math.PI / N;
+      let amp = 0, phase = 0;
+      for (const e of strums) {
+        const delay = ((e.down ? k : N - 1 - k) / N) * 0.09, a = t - e.t - delay;
+        if (a < 0) continue;
+        const v = Math.exp(-a * 3) * (e.down ? 1 : 0.7);
+        if (v > amp) { amp = v; phase = a; }
+      }
+      const pts = [], r0 = 0.2, r1 = 0.62, f = 10 + (k % 6) * 1.6;
+      for (let i = 0; i <= 36; i++) {
+        const u = i / 36, r = r0 + (r1 - r0) * u;
+        const side = Math.sin(Math.PI * u) * amp * Math.sin(phase * f * 6.28) * 0.035;
+        pts.push(P(ang + side, r + push(r, t)));
+      }
+      thread(pts, 'guitar', (0.7 + 0.8 * amp) * DPR, gp * (0.18 + 0.75 * amp) * light, 14);
+    }
+  }
+
+  // ---- VOICE: the brightest thread, flowing round the heart. Its distance from the centre is
+  // the pitch (gently smoothed, so notes glide); vibrato shimmers in its width; a fine
+  // thread ties the singing point back to the heart, like the hand of a clock. ----
+  const orbit = (tt) => -Math.PI / 2 + tt * 1.05;            // about 3/4 of a turn of trail
+  const vr = (p) => 0.34 + 0.20 * clamp((p - 64) / 22);       // pitch → distance, a narrow band
+  const sung = (tt) => {                                      // pitch without vibrato, glided
+    let sum = 0, n = 0, loud = 0;
+    for (let k = 0; k < 6; k++) { const v = voice(tt - k * 0.03); if (v) { sum += v.pitch; n++; loud = Math.max(loud, v.loud); } }
+    return n ? { pitch: sum / n, loud: loud * n / 6 } : null;
+  };
+  const span = 4.2, ribbon = [];
+  for (let i = 0; i <= 220; i++) {
+    const u = i / 220, tt = t - span * (1 - u), v = sung(tt);
+    if (!v) { ribbon.push(null); continue; }
+    const r = vr(v.pitch) + push(vr(v.pitch), t);
+    const shimmer = 1 + 0.18 * Math.sin(tt * 2 * Math.PI * 5.5) * Math.min(1, (tt % (BAR * 2)) / 0.6);
+    // Thin at the tail, fullest just behind the singing point, then narrowing into it.
+    const taper = Math.min(1, (1 - u) / 0.025);
+    ribbon.push({ p: P(orbit(tt), r), w: R * (0.0025 + 0.0085 * v.loud * u * (0.35 + 0.65 * taper)) * shimmer, a: (0.08 + 0.7 * v.loud) * u * u });
+  }
+  // A filled, tapering band (no beads), drawn as quads between neighbouring points.
+  g.save();
+  g.shadowColor = col('vocals', 0.9); g.shadowBlur = 22 * DPR;
+  for (let i = 1; i < ribbon.length - 1; i++) {
+    const a0 = ribbon[i - 1], a1 = ribbon[i], a2 = ribbon[i + 1];
+    if (!a0 || !a1 || !a2) continue;
+    const n = (q, r2) => { const dx = r2.p[0] - q.p[0], dy = r2.p[1] - q.p[1], l = Math.hypot(dx, dy) || 1; return [-dy / l, dx / l]; };
+    const [n0x, n0y] = n(a0, a1), [n1x, n1y] = n(a1, a2);
+    g.fillStyle = `hsla(${HUE + 40},75%,82%,${clamp(a1.a)})`;
+    g.beginPath();
+    g.moveTo(a0.p[0] + n0x * a0.w, a0.p[1] + n0y * a0.w);
+    g.lineTo(a1.p[0] + n1x * a1.w, a1.p[1] + n1y * a1.w);
+    g.lineTo(a1.p[0] - n1x * a1.w, a1.p[1] - n1y * a1.w);
+    g.lineTo(a0.p[0] - n0x * a0.w, a0.p[1] - n0y * a0.w);
+    g.fill();
+  }
+  g.restore();
+  // A fine bright core along the band.
+  { let pts = [];
+    const flushCore = () => { if (pts.length > 1) thread(pts, 'vocals', 0.9 * DPR, 0.75, 6); pts = []; };
+    ribbon.forEach((q, i) => { if (!q || i < ribbon.length * 0.35) { flushCore(); return; } pts.push(q.p); });
+    flushCore(); }
+  const vNow = sung(t);
+  if (vNow) {
+    const r = vr(vNow.pitch) + push(vr(vNow.pitch), t), [x, y] = P(orbit(t), r);
+    // The tether: from the heart's edge to the singing point.
+    const [hx, hy] = P(orbit(t), 0.13);
+    const gr = g.createLinearGradient(hx, hy, x, y);
+    gr.addColorStop(0, col('vocals', 0)); gr.addColorStop(1, col('vocals', 0.45 * vNow.loud, 10));
+    g.strokeStyle = gr; g.lineWidth = DPR; g.beginPath(); g.moveTo(hx, hy); g.lineTo(x, y); g.stroke();
+    point(x, y, R * (0.025 + 0.03 * vNow.loud), 'vocals', 0.95 * vNow.loud);
+  }
+
+  // ---- DRUMS: the kick's wave leaves the heart and passes through every part (see push);
+  // the snare flashes the rim; hi-hats are sparks running round the outer edge. ----
+  for (const e of events('kick', t - 1.2, t)) {
+    const a = t - e.t, front = 0.15 + 1.1 * ease(a / 1.1), f = Math.exp(-a * 2.2);
+    g.save(); g.strokeStyle = col('drums', 0.55 * f); g.lineWidth = (1 + 3 * f) * DPR;
+    g.shadowColor = col('drums', 0.9 * f); g.shadowBlur = 22 * DPR;
+    g.beginPath(); g.arc(cx, cy, front * R, 0, Math.PI * 2); g.stroke(); g.restore();
+  }
+  const rim = 0.93;
+  for (const e of events('snare', t - 0.5, t)) {
+    const a = t - e.t, f = Math.exp(-a * (e.soft ? 14 : 7)) * (e.soft ? 0.5 : 1);
+    for (let k = 0; k < 48; k++) {
+      const ang = (k / 48) * Math.PI * 2 + e.side * 0.03;
+      const len = (0.03 + 0.05 * rand(k + e.t)) * (0.6 + 0.4 * ease(a / 0.1));
+      thread([P(ang, rim), P(ang, rim + len)], 'drums', 1.1 * DPR, 0.8 * f, 10);
+    }
+  }
+  for (const e of events('hat', t - 0.3, t)) {
+    const a = t - e.t, f = Math.exp(-a * 14);
+    const ang = -Math.PI / 2 + e.t * 2.1 + e.x * 0.6;
+    const [x, y] = P(ang, rim + 0.02);
+    point(x, y, R * (0.012 + 0.02 * f), 'drums', 0.9 * f);
+  }
+
+  // ---- Names: the first time a part enters, its name appears beside it, once. ----
+  const spots = {
+    vocals: () => vNow ? P(orbit(t), vr(vNow.pitch) + 0.09) : P(orbit(t), 0.5),
+    drums: () => P(-Math.PI * 0.25, rim + 0.1),
+    bass: () => [cx, cy + R * 0.2],
+    guitar: () => P(Math.PI * 0.08, 0.68),
+    keys: () => P(-Math.PI * 0.75, ringR + 0.1),
+  };
+  g.globalCompositeOperation = 'source-over';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = `500 ${11 * DPR}px Unbounded, system-ui`;
+  for (const p of PARTS) {
+    const first = SECTIONS.find((sec) => sec.parts.includes(p.id));
+    const a = t - first.from;
+    if (a < 0 || a > 4.5) continue;
+    const [x, y] = spots[p.id]();
+    g.fillStyle = col(p.id, 0.9 * Math.min(1, a / 0.5) * Math.min(1, (4.5 - a) / 1), 10);
+    g.fillText(p.label.toUpperCase(), x, y);
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// The panel: which parts play when (what musicd would detect), and section buttons.
+// ---------------------------------------------------------------------------------------
+const lanes = document.getElementById('lanes');
+const heads = [];
+for (const p of PARTS) {
+  const name = document.createElement('i'); name.textContent = p.label; name.style.color = rgba(p.color, 0.9);
+  const lane = document.createElement('div'); lane.className = 'lane';
+  for (const sec of SECTIONS) if (sec.parts.includes(p.id)) {
+    const d = document.createElement('div');
+    d.style.left = `${sec.from / LOOP * 100}%`; d.style.width = `${(sec.to - sec.from) / LOOP * 100}%`; d.style.background = rgba(p.color, 1);
+    lane.append(d);
+  }
+  const head = document.createElement('span'); head.className = 'head'; lane.append(head); heads.push(head);
+  lanes.append(name, lane);
+}
+const secBox = document.getElementById('sections');
+const secButtons = SECTIONS.map((sec) => {
+  const b = document.createElement('button'); b.textContent = sec.name;
+  b.style.left = `${sec.from / LOOP * 100}%`; b.style.width = `calc(${(sec.to - sec.from) / LOOP * 100}% - 3px)`;
+  b.onclick = () => { clock = sec.from; };
+  secBox.append(b); return b;
+});
+
+const params = new URLSearchParams(location.search);
+let clock = Number(params.get('t') ?? 0), paused = params.has('t'), last = performance.now();
+if (params.has('nohud')) document.getElementById('hud').classList.add('hidden');
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { paused = !paused; e.preventDefault(); }
+  if (e.code === 'KeyH') document.getElementById('hud').classList.toggle('hidden');
+});
+function frame(now) {
+  if (!paused) clock = (clock + Math.max(0, Math.min(0.1, (now - last) / 1000))) % LOOP;
+  last = now;
+  draw(clock);
+  const s = section(clock);
+  document.getElementById('sec').textContent = s.name;
+  document.getElementById('time').textContent = `${Math.floor(clock / 60)}:${String(Math.floor(clock % 60)).padStart(2, '0')}`;
+  for (const h of heads) h.style.left = `${clock / LOOP * 100}%`;
+  secButtons.forEach((b, i) => b.classList.toggle('on', SECTIONS[i] === s));
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

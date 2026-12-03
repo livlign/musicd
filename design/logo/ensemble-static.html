@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>musicd · Ensemble, static variants</title>
+<style>
+  @font-face { font-family: 'Unbounded'; src: url('../../public/fonts/unbounded-500.woff2') format('woff2'); font-weight: 500; }
+  :root { --space: #030308; --text: #e6e9f5; --muted: #8d93ad; --hair: rgba(150,170,255,.14); }
+  body { margin: 0; background: var(--space); color: var(--text); font: 14px/1.5 system-ui, sans-serif; padding: 32px; }
+  h1 { font: 500 20px 'Unbounded', system-ui; margin: 0 0 6px; letter-spacing: -.02em; }
+  .lede { color: var(--muted); margin: 0 0 26px; max-width: 860px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 20px; }
+  .card { border: 1px solid var(--hair); border-radius: 18px; padding: 20px; background: rgba(255,255,255,.015); }
+  .card h2 { font: 500 15px 'Unbounded', system-ui; margin: 0; letter-spacing: -.01em; }
+  .card h2 b { color: var(--muted); font-weight: 500; margin-right: 6px; }
+  .card p { color: var(--muted); margin: 4px 0 0; font-size: 13px; min-height: 3.2em; text-wrap: pretty; }
+  .hero { display: block; width: 78%; margin: 14px auto 12px; aspect-ratio: 1; }
+  .row { display: flex; align-items: center; gap: 14px; margin-top: 10px; flex-wrap: wrap; }
+  .icon { width: 72px; height: 72px; border-radius: 17px; background: radial-gradient(circle at 50% 30%, #181a30, #05050b 75%); display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 6px 18px rgba(0,0,0,.5); }
+  .icon.light { background: linear-gradient(#ffffff, #eceef7); }
+  .fav { display: grid; place-items: center; gap: 4px; color: var(--muted); font-size: 10px; }
+  .tab { display: inline-flex; align-items: center; gap: 6px; background: #1d1e2b; border-radius: 8px 8px 0 0; padding: 6px 12px; font-size: 12px; }
+  .tab.light { background: #e9eaf2; color: #222; }
+  .lockup { display: flex; align-items: center; gap: 10px; font: 500 22px/1 'Unbounded', system-ui; letter-spacing: -.04em; padding: 10px 14px; border-radius: 12px; }
+  .lockup.light { background: #f3f4fa; color: #0b0c18; }
+  .lockup.dark { background: #0a0b14; }
+</style>
+</head>
+<body>
+<h1>Ensemble: static variants</h1>
+<p class="lede">One idea in six drawings: many parts of a song coming together into one play shape. No part stands for a
+  particular instrument. The colours are one range of light, warm at the tip, cool at the back, shared by all.
+  Nothing moves, so each works as an app icon, a favicon and in print. Shown large, as app icons (dark and light),
+  as favicons, in browser tabs and beside the name.</p>
+<div class="grid" id="grid"></div>
+
+<script>
+// One range of light shared by every variant: warm at the play tip, cool at its back.
+const STOPS = [['0', '#8fe8ff'], ['.4', '#7b6cff'], ['.75', '#f28dba'], ['1', '#f6cf7a']];
+const CORE = '#fff6e8';
+const f = (x) => (Math.round(x * 100) / 100).toString();
+
+// The play triangle: pointing right, centred (a little left, so it looks centred).
+const R = 74, CX = -8;
+const V = [0, 1, 2].map((k) => [CX + R * Math.cos((k * 2 * Math.PI) / 3), R * Math.sin((k * 2 * Math.PI) / 3)]);
+function inside(x, y, shrink = 0) {
+  // distance inside each edge (negative = outside)
+  let m = Infinity;
+  for (let k = 0; k < 3; k++) {
+    const [ax, ay] = V[k], [bx, by] = V[(k + 1) % 3];
+    const nx = -(by - ay), ny = bx - ax, l = Math.hypot(nx, ny);
+    m = Math.min(m, ((x - ax) * nx + (y - ay) * ny) / l);
+  }
+  return m - shrink;
+}
+function roundedTri(r, rc) {
+  const P = [0, 1, 2].map((k) => [CX + r * Math.cos((k * 2 * Math.PI) / 3), r * Math.sin((k * 2 * Math.PI) / 3)]);
+  const d = rc / Math.tan(Math.PI / 6);
+  const toward = (a, b, dist) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return [a[0] + (dx / l) * dist, a[1] + (dy / l) * dist]; };
+  let s = '';
+  for (let k = 0; k < 3; k++) {
+    const v = P[k], p0 = toward(v, P[(k + 2) % 3], d), p1 = toward(v, P[(k + 1) % 3], d);
+    s += `${k ? 'L' : 'M'}${f(p0[0])} ${f(p0[1])}Q${f(v[0])} ${f(v[1])} ${f(p1[0])} ${f(p1[1])}`;
+  }
+  return s + 'Z';
+}
+// Deterministic randomness, so the drawing is the same every time.
+function rng(seed) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); }
+const grad = (id) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="-60" y1="0" x2="70" y2="0">${STOPS.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+const blur = (id, s) => `<filter id="${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${s}"/></filter>`;
+
+// Each variant: draw(id, { small, light }) -> SVG content for viewBox -110 -110 220 220.
+const VARIANTS = [
+  {
+    name: 'Constellation',
+    idea: 'Lights of many sizes gather into the play shape, joined by fine lines like a constellation: many parts, one piece of music. Small, the lights merge into a solid play.',
+    draw(id, { small }) {
+      if (small) return `<defs>${grad(id + 'g')}</defs><path d="${roundedTri(R + 6, 16)}" fill="url(#${id}g)"/>`;
+      const rand = rng(7), pts = [];
+      for (let tries = 0; pts.length < 34 && tries < 4000; tries++) {
+        const x = CX - 40 + rand() * 120, y = (rand() - 0.5) * 140;
+        if (inside(x, y) < 3) continue;
+        if (pts.some(([px, py]) => Math.hypot(px - x, py - y) < 15)) continue;
+        pts.push([x, y, 1.6 + Math.pow(rand(), 2.2) * 6.5]);
+      }
+      // the corners are always lit
+      V.forEach(([x, y]) => pts.push([x + (CX - x) * 0.08, y * 0.92, 7.5]));
+      let lines = '';
+      pts.forEach((a, i) => pts.forEach((b, j) => { if (j > i && Math.hypot(a[0] - b[0], a[1] - b[1]) < 30) lines += `<line x1="${f(a[0])}" y1="${f(a[1])}" x2="${f(b[0])}" y2="${f(b[1])}"/>`; }));
+      return `<defs>${grad(id + 'g')}${blur(id + 'b', 5)}</defs>
+        <g stroke="url(#${id}g)" stroke-width=".8" opacity=".45">${lines}</g>
+        <g filter="url(#${id}b)" opacity=".7">${pts.map(([x, y, r]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r * 1.8)}" fill="url(#${id}g)"/>`).join('')}</g>
+        ${pts.map(([x, y, r]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="url(#${id}g)"/>`).join('')}`;
+    },
+  },
+  {
+    name: 'Stardust',
+    idea: 'The play shape made of hundreds of motes of light, dense and bright at the tip, the same light the visuals are drawn with. Small, it reads as a soft, glowing play.',
+    draw(id, { small }) {
+      if (small) return `<defs>${grad(id + 'g')}</defs><path d="${roundedTri(R + 6, 16)}" fill="url(#${id}g)"/>`;
+      const rand = rng(3);
+      let dots = '';
+      for (let n = 0; n < 900; n++) {
+        const x = CX - 40 + rand() * 120, y = (rand() - 0.5) * 140;
+        const d = inside(x, y);
+        if (d < -2 || rand() > Math.min(1, 0.25 + d / 20)) continue;
+        dots += `<circle cx="${f(x)}" cy="${f(y)}" r="${f(0.6 + rand() * 1.6)}" opacity="${f(0.35 + rand() * 0.65)}"/>`;
+      }
+      return `<defs>${grad(id + 'g')}${blur(id + 'b', 10)}</defs>
+        <path d="${roundedTri(R - 6, 18)}" fill="url(#${id}g)" opacity=".35" filter="url(#${id}b)"/>
+        <g fill="url(#${id}g)">${dots}</g>`;
+    },
+  },
+  {
+    name: 'Confluence',
+    idea: 'Streams of light flow in from the left and meet at the tip, many lines becoming one direction: the parts of a song converging into what you see. Small, three strokes.',
+    draw(id, { small }) {
+      const n = small ? 3 : 9, tip = [V[0][0], 0];
+      let s = '';
+      for (let i = 0; i < n; i++) {
+        const k = n === 1 ? 0.5 : i / (n - 1), y0 = (k - 0.5) * 2 * V[1][1];
+        const c1 = [CX - 10, y0 * 0.95], c2 = [CX + 30, y0 * 0.35];
+        const w = small ? 16 : 3.2 + 3.5 * (1 - Math.abs(k - 0.5) * 2);
+        s += `<path d="M${f(V[1][0])} ${f(y0)} C${f(c1[0])} ${f(c1[1])} ${f(c2[0])} ${f(c2[1])} ${f(tip[0])} ${f(tip[1])}" fill="none" stroke="url(#${id}g)" stroke-width="${f(w)}" stroke-linecap="round"/>`;
+      }
+      return `<defs>${grad(id + 'g')}${blur(id + 'b', 6)}</defs>${small ? '' : `<g filter="url(#${id}b)" opacity=".6">${s}</g>`}${s}<circle cx="${f(tip[0])}" cy="0" r="${small ? 11 : 7}" fill="${CORE}"/>`;
+    },
+  },
+  {
+    name: 'Three lights',
+    idea: 'The plainest form of Ensemble: three equal lights, not three instruments, held together as a play button by a soft glow between them. Bold and calm at every size.',
+    draw(id, { small }) {
+      const r = small ? 24 : 19;
+      const P = V.map(([x, y]) => [x + (CX - x) * 0.12, y * 0.88]);
+      return `<defs>${grad(id + 'g')}${blur(id + 'b', small ? 4 : 9)}</defs>
+        <path d="${roundedTri(R - 4, 22)}" fill="url(#${id}g)" opacity="${small ? 0.55 : 0.3}"/>
+        ${small ? '' : `<g filter="url(#${id}b)">${P.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${r * 1.6}" fill="url(#${id}g)" opacity=".8"/>`).join('')}</g>`}
+        ${P.map(([x, y]) => `<circle cx="${f(x)}" cy="${f(y)}" r="${r}" fill="url(#${id}g)"/>`).join('')}
+        ${small ? '' : P.map(([x, y]) => `<circle cx="${f(x - 5)}" cy="${f(y - 6)}" r="${r * 0.3}" fill="#fff" opacity=".35"/>`).join('')}`;
+    },
+  },
+  {
+    name: 'Grooves',
+    idea: 'Play drawn like the grooves of a record: rounded play shapes nested inside each other, the innermost one solid and glowing. Keeps a memory of the vinyl, without the spin.',
+    draw(id, { small }) {
+      const rings = small ? [[R + 8, 22, 12]] : [[R + 10, 24, 2.2], [R - 6, 20, 2.2], [R - 22, 16, 2.2], [R - 38, 12, 2.2]];
+      return `<defs>${grad(id + 'g')}${blur(id + 'b', 7)}</defs>
+        ${rings.map(([r, rc, w]) => `<path d="${roundedTri(r, rc)}" fill="none" stroke="url(#${id}g)" stroke-width="${w}" stroke-linejoin="round"/>`).join('')}
+        ${small ? `<path d="${roundedTri(R - 26, 10)}" fill="url(#${id}g)"/>` : `<path d="${roundedTri(R - 52, 8)}" fill="url(#${id}g)" filter="url(#${id}b)"/><path d="${roundedTri(R - 52, 8)}" fill="url(#${id}g)"/>`}`;
+    },
+  },
+  {
+    name: 'Ensemble ring',
+    idea: 'A solid play at the centre with a ring of lights around it, of every size, like players around a stage. Many parts, none named, all facing one shared moment.',
+    draw(id, { small }) {
+      const tri = roundedTri(small ? 52 : 44, small ? 10 : 9);
+      let ring = '';
+      const rand = rng(11), n = small ? 10 : 28;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + 0.2, rr = 84 + (small ? 0 : (rand() - 0.5) * 6);
+        const r = small ? 9 : 2 + Math.pow(rand(), 1.6) * 6.5;
+        ring += `<circle cx="${f(rr * Math.cos(a))}" cy="${f(rr * Math.sin(a))}" r="${f(r)}"/>`;
+      }
+      return `<defs>${grad(id + 'g')}<linearGradient id="${id}r" x1="0" y1="0" x2="1" y2="1">${STOPS.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</linearGradient>${blur(id + 'b', 8)}</defs>
+        <g fill="url(#${id}r)">${ring}</g>
+        ${small ? '' : `<path d="${tri}" fill="url(#${id}g)" filter="url(#${id}b)" opacity=".8"/>`}
+        <path d="${tri}" fill="url(#${id}g)"/>`;
+    },
+  },
+];
+
+const grid = document.getElementById('grid');
+let uid = 0;
+const mk = (V, size, opts = {}) => `<svg viewBox="-110 -110 220 220" width="${size}" height="${size}" style="overflow:visible">${V.draw('v' + ++uid, opts)}</svg>`;
+VARIANTS.forEach((Vn, i) => {
+  const card = document.createElement('section');
+  card.className = 'card';
+  card.innerHTML = `<h2><b>A${i + 1}</b>${Vn.name}</h2><p>${Vn.idea}</p>
+    <div class="hero">${mk(Vn, '100%')}</div>
+    <div class="row">
+      <div class="icon">${mk(Vn, 50, { small: false })}</div>
+      <div class="icon light">${mk(Vn, 50, { small: false, light: true })}</div>
+      <div class="fav">${mk(Vn, 32, { small: true })}32 px</div>
+      <div class="fav">${mk(Vn, 16, { small: true })}16 px</div>
+    </div>
+    <div class="row">
+      <div class="tab">${mk(Vn, 14, { small: true })}musicd</div>
+      <div class="tab light">${mk(Vn, 14, { small: true })}musicd</div>
+    </div>
+    <div class="row">
+      <div class="lockup dark">${mk(Vn, 34, { small: true })}musicd</div>
+      <div class="lockup light">${mk(Vn, 34, { small: true, light: true })}musicd</div>
+    </div>`;
+  grid.append(card);
+});
+</script>
+</body>
+</html>

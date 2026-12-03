@@ -4,28 +4,185 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#030308" />
-    <meta name="description" content="Play any song on your computer and watch it become a landscape of light." />
-    <title>musicd</title>
+    <meta name="description" content="Play any song on your computer and watch it become a landscape of light. In your browser, or as a desktop app." />
+    <title>musicd: watch your music come alive</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="preload" href="./fonts/unbounded-500.woff2" as="font" type="font/woff2" crossorigin />
-    <script>
-      // Static hosts without custom headers (GitHub Pages): add cross-origin isolation via a
-      // service worker, then reload once so the page is served through it.
-      if (!window.crossOriginIsolated && window.isSecureContext && 'serviceWorker' in navigator) {
-        navigator.serviceWorker.register('./coi-serviceworker.js').then(() => {
-          if (navigator.serviceWorker.controller || sessionStorage.getItem('coi-reloaded')) return;
-          navigator.serviceWorker.addEventListener('controllerchange', () => {
-            sessionStorage.setItem('coi-reloaded', '1');
-            location.reload();
-          });
-        });
-      }
-    </script>
   </head>
-  <body>
-    <canvas id="stage" aria-label="A landscape of light that follows the music playing on this computer" role="img"></canvas>
-    <script type="module" src="/src/main.ts"></script>
+  <body class="landing">
+    <canvas id="hero-stage" aria-hidden="true"></canvas>
+
+    <header class="nav">
+      <a class="nav-brand" href="./" aria-label="musicd home"><span id="nav-mark"></span><span class="wordmark">musicd</span></a>
+      <nav aria-label="Sections">
+        <a href="#choose">Get musicd</a>
+        <a href="#how">How to use</a>
+        <a href="#faq">Questions</a>
+        <a href="#about">About</a>
+        <a class="nav-gh" href="https://github.com/livlign/musicd" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero">
+        <p class="eyebrow">A music visualizer that listens</p>
+        <h1>Watch your music<br />come alive.</h1>
+        <p class="lede">Play any song on your computer, from Spotify, YouTube or any app, and musicd turns it into a
+          landscape of light. It hears the kick, the bass, the voice and the melody, and gives each its own part of
+          the picture.</p>
+        <div class="cta">
+          <a class="btn btn-main" href="./app.html">Open in your browser</a>
+          <a class="btn btn-alt" href="#choose">Download the app</a>
+        </div>
+        <p class="hero-note">Free and open source. Nothing to sign up for. Your sound never leaves your computer.</p>
+      </section>
+
+      <section id="choose" class="block">
+        <h2>Two ways to use musicd</h2>
+        <p class="block-lede">Same picture, same features. The difference is what musicd can hear.</p>
+        <div class="cards">
+          <article class="card">
+            <h3>Web version</h3>
+            <p class="card-sub">Nothing to install. Open it and go.</p>
+            <ul>
+              <li>Runs in Chrome, Edge or Firefox on your computer, and on phones with the microphone.</li>
+              <li>Asks once what to listen to: a browser tab, your whole screen with its sound, or the microphone.</li>
+              <li>On Windows with Chrome or Edge it can hear every app. On macOS and Linux it hears one tab
+                (YouTube, the Spotify web player…), or every app with Firefox on Linux.</li>
+              <li>Install it from the address bar to get its own window.</li>
+            </ul>
+            <a class="btn btn-main" href="./app.html">Open the web version</a>
+          </article>
+          <article class="card card-app">
+            <h3>Desktop app</h3>
+            <p class="card-sub">Hears everything your computer plays, by itself.</p>
+            <ul>
+              <li>Listens straight to your speakers: the Spotify app, games, videos, anything. No sharing prompt.</li>
+              <li>Works with headphones and Bluetooth, since it hears the sound, not the room.</li>
+              <li>Opens in its own window and starts listening as soon as it opens.</li>
+              <li>For Windows, macOS and Linux.</li>
+            </ul>
+            <a class="btn btn-main" href="https://github.com/livlign/musicd/releases" target="_blank" rel="noopener"
+              id="download">Download</a>
+            <p class="card-note">Downloads are on the GitHub Releases page. If there is no build for your system there
+              yet, you can build it yourself: see <a href="#build">building the app</a>.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="how" class="block">
+        <h2>How to use</h2>
+        <ol class="steps">
+          <li>
+            <b>Open musicd</b>
+            <p>In your browser, or open the desktop app.</p>
+          </li>
+          <li>
+            <b>Let it listen</b>
+            <p>The app listens by itself. In the browser, pick what it should hear: on Windows choose
+              <em>Entire screen</em> and turn on <em>Share system audio</em>; elsewhere pick the tab playing music and
+              keep <em>Share tab audio</em> on. Or use the microphone.</p>
+          </li>
+          <li>
+            <b>Play music</b>
+            <p>Play anything and watch. Double-click for fullscreen; the cursor and logo step back while you watch.</p>
+          </li>
+        </ol>
+        <div class="extras">
+          <div>
+            <h3>Drop a song</h3>
+            <p>Drag an audio file onto musicd to play it with full AI separation of drums, bass, voice and the
+              rest. When it ends, live listening comes back.</p>
+          </div>
+          <div>
+            <h3>Settings</h3>
+            <p>Click the logo in the corner for settings: the scene (Form or Cosmos), brightness, battery saver,
+              hiding the logo and cursor, and a debug view of what musicd recognises.</p>
+          </div>
+          <div>
+            <h3>Shortcuts</h3>
+            <dl class="keys">
+              <dt><kbd>Space</kbd></dt><dd>pause or resume a dropped song</dd>
+              <dt><kbd>Esc</kbd></dt><dd>back to live listening</dd>
+              <dt><kbd>D</kbd></dt><dd>debug view on or off</dd>
+              <dt>Double-click</dt><dd>fullscreen</dd>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <h2>What you'll see</h2>
+        <div class="features">
+          <div><b>The record</b><p>At the centre turns a record of light, the musicd mark. The bass glows in it and ripples across it.</p></div>
+          <div><b>Drums</b><p>Kicks send waves out from the centre, snares crack the rim, hi-hats spark along it.</p></div>
+          <div><b>Voice and melody</b><p>A trail of light that follows the tune: gold for a singer, teal for a synth, lilac for other instruments.</p></div>
+          <div><b>Piano</b><p>Each note flares like a small star at its place on a clock of the twelve notes.</p></div>
+          <div><b>Chords and pads</b><p>Held strings and pads flow as a slow veil, and the harmony colours everything.</p></div>
+          <div><b>The beat</b><p>musicd follows the tempo and pulses on the beat: gently for a ballad, hard for a drop.</p></div>
+          <div><b>Quiet</b><p>Silence and gaps between songs settle into a slow, calm drift.</p></div>
+        </div>
+      </section>
+
+      <section id="faq" class="block">
+        <h2>Questions</h2>
+        <div class="faq">
+          <details>
+            <summary>Does my audio get uploaded anywhere?</summary>
+            <p>No. Everything runs on your computer: listening, recognising instruments and drawing. musicd has no
+              server and no account.</p>
+          </details>
+          <details>
+            <summary>Why does the browser ask me to share my screen?</summary>
+            <p>Browsers only let a page hear other tabs or the computer's sound after you choose them. Sharing a tab
+              or the screen with its audio is how you choose. musicd only uses the sound. The desktop app doesn't
+              need to ask.</p>
+          </details>
+          <details>
+            <summary>It can't hear my headphones.</summary>
+            <p>The microphone hears the room, not your headphones. Share a tab or your screen with its audio instead,
+              or use the desktop app, which hears what the computer plays.</p>
+          </details>
+          <details>
+            <summary>Which browsers work?</summary>
+            <p>Chrome and Edge on a computer work best. Firefox on Linux hears every app by itself. Safari and phones
+              use the microphone.</p>
+          </details>
+          <details>
+            <summary>It runs slowly on my laptop.</summary>
+            <p>Open the panel from the logo and turn on <em>Battery saver</em>, or switch the scene to Cosmos.</p>
+          </details>
+        </div>
+      </section>
+
+      <section id="about" class="block about">
+        <h2>About</h2>
+        <p>musicd is an independent, open-source project by <a href="https://github.com/livlign" target="_blank"
+            rel="noopener">livlign</a>. It started from a simple wish: to see a song the way you hear it, with every
+          part playing its own role.</p>
+        <p>It recognises instruments with Google's YAMNet, separates dropped songs with Demucs and reads their notes with
+          Spotify's Basic Pitch, all running in your browser. The desktop app is built with Tauri.</p>
+        <p>Ideas, bugs and contributions are welcome on
+          <a href="https://github.com/livlign/musicd" target="_blank" rel="noopener">GitHub</a>.</p>
+        <div id="build" class="build">
+          <h3>Building the app</h3>
+          <p>You need Node.js and Rust. Then:</p>
+          <pre><code>git clone https://github.com/livlign/musicd
+cd musicd
+npm install
+npm run tauri build</code></pre>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>musicd <span id="version"></span></span>
+      <a href="./app.html">Web version</a>
+      <a href="https://github.com/livlign/musicd" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/livlign/musicd/issues/new" target="_blank" rel="noopener">Report a problem</a>
+    </footer>
+    <script type="module" src="/src/landing.ts"></script>
   </body>
 </html>

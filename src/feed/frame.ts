@@ -45,6 +45,8 @@ export interface Frame {
    * flute, a đàn bầu, a lead guitar, or a singer the recogniser missed).
    */
   melody?: { p: number; level: number } | null;
+  /** 0..1 how sure musicd is that drums are playing (set by the presence gate). */
+  drumsSure?: number;
   /** Live only: 0..1 evidence of a drum kit from the sound itself. */
   drumEvidence?: number;
   /** 0 = silence … 1 = clearly audible, in absolute terms. */

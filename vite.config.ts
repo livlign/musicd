@@ -16,5 +16,9 @@ export default defineConfig({
   server: { headers: isolation },
   preview: { headers: isolation },
   worker: { format: 'es' },
-  build: { target: 'es2022' },
+  build: {
+    target: 'es2022',
+    // index.html is the landing page; app.html is musicd itself.
+    rollupOptions: { input: { index: 'index.html', app: 'app.html' } },
+  },
 });

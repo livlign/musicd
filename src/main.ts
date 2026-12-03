@@ -17,6 +17,7 @@ import { idleFrame } from './feed/frame';
 import { BeatTracker } from './feed/beat';
 import { applyPresence } from './feed/gate';
 import { LiveFeed, NoSharedAudioError, NoSpeakerMonitorError, captureSpeakers, captureTab, micGranted } from './feed/live';
+import { captureSystem, isTauri } from './feed/native';
 import { SpectrumTap } from './feed/spectrum';
 import { TimelineFeed } from './feed/timeline';
 import { Menu } from './ui/menu';
@@ -25,6 +26,7 @@ import { Recorder } from './ui/recorder';
 import { canShareSystem, findsMonitors, SourcePicker, type SourceChoice } from './ui/source';
 import { SyncView } from './ui/sync';
 import { Cosmos } from './viz/cosmos';
+import { Form } from './viz/form';
 
 const canvas = document.getElementById('stage') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d', { alpha: false })!;
@@ -32,6 +34,16 @@ const player = new Player();
 const playerTap = new SpectrumTap(player.ctx, player.output);
 const ears = new Ears(player.ctx, new URL('vendor/', document.baseURI).href);
 const scene = new Cosmos();
+// The GPU scene, unless WebGL2 is missing (then only Cosmos draws). The panel switches between them.
+let form: Form | null = null;
+try {
+  form = new Form();
+  form.mount(canvas);
+} catch (err) {
+  console.info('musicd: GPU scene unavailable, drawing Cosmos', err);
+  form = null;
+}
+let useForm = false;
 const beats = new BeatTracker();
 let frameTime = 1 / 60;
 
@@ -64,9 +76,19 @@ menu.onRecord = async () => {
   await recorder.start(source, { version: __APP_VERSION__, mode, source: mode === 'live' ? sourceLabel : fileName });
   menu.setRecording(0, 'Recording. Stop when the song ends (here, or with the REC button under the logo).');
 };
+if (!form) menu.scenes = ['cosmos'];
+if (new URLSearchParams(location.search).get('scene') === 'cosmos') queueMicrotask(() => menu.set({ scene: 'cosmos' }));
 menu.onChange = (s) => {
   parts.show(s.debug);
   sync.show(s.debug);
+  useForm = !!form && s.scene === 'form';
+  // The stage canvas stays underneath the form, still taking clicks.
+  canvas.style.opacity = useForm ? '0' : '1';
+  document.body.classList.toggle('scene-cosmos', !useForm);
+  document.body.classList.toggle('hide-logo', s.hideLogo);
+  document.body.classList.toggle('hide-cursor', s.hideCursor);
+  document.body.style.setProperty('--brightness', String(s.brightness));
+  document.body.classList.toggle('dimmed', s.brightness !== 1);
 };
 
 // Exposed for automated testing in development builds only.
@@ -80,6 +102,7 @@ function resize() {
   canvas.width = Math.max(1, Math.round(r.width * dpr));
   canvas.height = Math.max(1, Math.round(r.height * dpr));
   scene.resize(canvas.width, canvas.height, dpr);
+  form?.resize(canvas.width, canvas.height, dpr);
 }
 new ResizeObserver(resize).observe(canvas);
 resize();
@@ -123,6 +146,14 @@ async function listen() {
   if (listening || mode !== 'idle') return;
   listening = true;
   try {
+    if (isTauri) {
+      // The desktop app hears the whole computer by itself.
+      try {
+        return follow([await captureSystem(player.ctx)], "this computer's sound", 'speakers');
+      } catch (err) {
+        console.info('musicd: system sound unavailable', err);
+      }
+    }
     try {
       // Firefox on Linux lists the speaker monitors (asking for permission once); other
       // browsers show them (Stereo Mix, a loopback driver) only once permission was given.
@@ -290,10 +321,15 @@ function statusText(): string {
 
 // --- render loop --------------------------------------------------------------------------
 let last = performance.now();
+const SAVER_FRAME = 1000 / 32; // a little under 1/30 s, so 60 Hz screens draw every other frame
 let clock = 0;
 const counts: Record<string, number> = { hits: 0, notes: 0 };
 debug.counts = counts;
 function loop(now: number) {
+  if (menu.settings.saver && now - last < SAVER_FRAME) {
+    requestAnimationFrame(loop);
+    return;
+  }
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   clock += dt;
@@ -323,9 +359,10 @@ function loop(now: number) {
   const beat = beats.update(frame, now / 1000, lead, mode === 'live');
   const bs = beats.state;
   if (beat) frame.beat = beat;
-  frame.beatLocked = bs.locked;
+  frame.beatLocked = bs.locked && (frame.drumsSure ?? 1) >= 0.6;
   if (bs.locked) frame.bpm = 60 / bs.period;
-  scene.draw(ctx, frame);
+  if (form && useForm) form.draw(frame);
+  else scene.draw(ctx, frame);
   menu.mark.update({
     dt,
     audible: frame.idle ? 0 : (frame.audible ?? 0),
@@ -341,7 +378,7 @@ function loop(now: number) {
   sync.update(frame, now / 1000, captureDelay);
   if (recorder.recording) {
     recorder.log(frame, {
-      scene: scene.debugState(),
+      scene: (form ?? scene).debugState(),
       live: mode === 'live' && live ? { ...live.debugIntensity, ...live.debugDrums, voiceConf: live.debugVoice.conf, voiceP: live.debugVoice.p } : undefined,
       captureDelay,
     });

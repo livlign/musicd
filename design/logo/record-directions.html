@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>musicd · record logo directions (still and animated)</title>
+<style>
+  @font-face { font-family: 'Unbounded'; src: url('../../public/fonts/unbounded-500.woff2') format('woff2'); font-weight: 500; }
+  :root { --space: #030308; --text: #e6e9f5; --muted: #8d93ad; --hair: rgba(150,170,255,.14); }
+  body { margin: 0; background: var(--space); color: var(--text); font: 14px/1.5 system-ui, sans-serif; padding: 32px; }
+  header { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 26px; flex-wrap: wrap; }
+  h1 { font: 500 20px 'Unbounded', system-ui; margin: 0 0 6px; letter-spacing: -.02em; }
+  .lede { color: var(--muted); margin: 0; max-width: 860px; }
+  button { font: 500 13px system-ui; color: #04121a; background: linear-gradient(135deg, #8fe8ff, #a9b8ff); border: 0; border-radius: 999px; padding: 8px 16px; cursor: pointer; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 20px; }
+  .card { border: 1px solid var(--hair); border-radius: 18px; padding: 20px; background: rgba(255,255,255,.015); }
+  .card h2 { font: 500 15px 'Unbounded', system-ui; margin: 0; letter-spacing: -.01em; }
+  .card h2 b { color: var(--muted); font-weight: 500; margin-right: 6px; }
+  .card p { color: var(--muted); margin: 4px 0 0; font-size: 13px; min-height: 4.5em; text-wrap: pretty; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0 6px; }
+  .pair figure { margin: 0; text-align: center; color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  .pair svg { display: block; width: 100%; aspect-ratio: 1; margin-bottom: 6px; }
+  .row { display: flex; align-items: center; gap: 14px; margin-top: 10px; flex-wrap: wrap; }
+  .icon { width: 72px; height: 72px; border-radius: 17px; background: radial-gradient(circle at 50% 30%, #181a30, #05050b 75%); display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 6px 18px rgba(0,0,0,.5); }
+  .icon.light { background: linear-gradient(#ffffff, #eceef7); }
+  .fav { display: grid; place-items: center; gap: 4px; color: var(--muted); font-size: 10px; }
+  .tab { display: inline-flex; align-items: center; gap: 6px; background: #1d1e2b; border-radius: 8px 8px 0 0; padding: 6px 12px; font-size: 12px; }
+  .tab.light { background: #e9eaf2; color: #222; }
+  .lockup { display: flex; align-items: center; gap: 10px; font: 500 22px/1 'Unbounded', system-ui; letter-spacing: -.04em; padding: 10px 14px; border-radius: 12px; }
+  .lockup.light { background: #f3f4fa; color: #0b0c18; }
+  .lockup.dark { background: #0a0b14; }
+  .tag { font: 10px system-ui; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>musicd: the record, still and animated</h1>
+    <p class="lede">Six records. Each has a <b>still</b> version (app icon, favicon, print) and an <b>animated</b> one
+      (the logo inside musicd): the record spins up when music plays, reacts to it, and coasts to a stop in exactly
+      the still position when the music ends. A record of plain round grooves looks still even while it turns, so each
+      one carries something you can see go round.</p>
+  </div>
+  <button id="toggle" type="button">Stop the music</button>
+</header>
+<div class="grid" id="grid"></div>
+
+<script>
+// One range of light for everything: cyan → indigo → rose → gold.
+const STOPS = [['0', '#8fe8ff'], ['.4', '#7b6cff'], ['.75', '#f28dba'], ['1', '#f6cf7a']];
+const VINYL = ['#1c1f36', '#10111f', '#0a0b15'];
+const CORE = '#fff6e8';
+const f = (x) => (Math.round(x * 100) / 100).toString();
+function rng(seed) { return () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+const defsCommon = (id) => `
+  <radialGradient id="${id}vin" r="1">${VINYL.map((c, i) => `<stop offset="${[0, 0.6, 1][i]}" stop-color="${c}"/>`).join('')}</radialGradient>
+  <linearGradient id="${id}lg" gradientUnits="userSpaceOnUse" x1="-100" y1="-100" x2="100" y2="100">${STOPS.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</linearGradient>
+  <linearGradient id="${id}lab" gradientUnits="userSpaceOnUse" x1="-40" y1="-40" x2="40" y2="40">${STOPS.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join('')}</linearGradient>
+  <linearGradient id="${id}bev" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dfe8ff" stop-opacity=".6"/><stop offset=".5" stop-color="#dfe8ff" stop-opacity=".04"/><stop offset="1" stop-color="#dfe8ff" stop-opacity=".3"/></linearGradient>
+  <filter id="${id}soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="${id}glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3"/></filter>
+  <clipPath id="${id}disc"><circle r="99"/></clipPath>`;
+const vinyl = (id) => `<circle r="99" fill="url(#${id}vin)"/>`;
+// Light catching the vinyl: stays put while the record turns under it.
+const sheen = (id, op = 0.14) => `<g clip-path="url(#${id}disc)" filter="url(#${id}soft)" transform="rotate(-35)" pointer-events="none">
+  <path d="M0 0 L-28 -96 A100 100 0 0 1 28 -96 Z" fill="#cfe2ff" opacity="${op}"/><path d="M0 0 L-28 96 A100 100 0 0 0 28 96 Z" fill="#cfe2ff" opacity="${op * 0.7}"/></g>`;
+const bevel = (id, small) => `<circle r="98.5" fill="none" stroke="url(#${id}bev)" stroke-width="${small ? 3 : 1.4}"/>`;
+const grooves = (r0, r1, step, op = 0.07) => { let s = ''; for (let r = r0; r <= r1; r += step) s += `<circle r="${f(r)}" fill="none" stroke="rgba(180,195,255,${op})" stroke-width=".45"/>`; return s; };
+const arc = (r, a0, a1) => `M${f(r * Math.cos(a0))} ${f(r * Math.sin(a0))}A${r} ${r} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${f(r * Math.cos(a1))} ${f(r * Math.sin(a1))}`;
+
+// S: angle (degrees the record has turned), play 0..1, beat 0..1, level 0..1, t.
+// REST is the still logo.
+const REST = { angle: 0, play: 0, beat: 0, level: 0, t: 0 };
+
+const RECORDS = [
+  {
+    name: 'Light label',
+    idea: 'A dark, glossy record whose label is a disc of light in the musicd colours. The label’s colours and two glints in the grooves turn with the record, so you see it spin; the shine on the vinyl stays put, like a real reflection. Loudness brightens the label.',
+    draw(id, { small }, S) {
+      const glow = 0.25 + 0.5 * S.level * S.play + 0.4 * S.beat * S.play;
+      return `<defs>${defsCommon(id)}</defs>${vinyl(id)}
+        <g transform="rotate(${f(S.angle)})">
+          ${small ? '' : grooves(42, 95, 1.7)}
+          ${small ? '' : `<path d="${arc(66, -0.5, 0.35)}" stroke="url(#${id}lg)" stroke-width="2" fill="none" opacity=".55" stroke-linecap="round"/><path d="${arc(84, 2.6, 3.3)}" stroke="url(#${id}lg)" stroke-width="1.6" fill="none" opacity=".4" stroke-linecap="round"/>`}
+          ${small ? '' : `<circle r="40" fill="url(#${id}lg)" opacity="${f(glow)}" filter="url(#${id}soft)"/>`}
+          <circle r="${small ? 46 : 36}" fill="url(#${id}lab)"/>
+          ${small ? '' : `<circle r="24" fill="none" stroke="#0b0c18" stroke-opacity=".18" stroke-width=".8"/><circle r="28" fill="none" stroke="#0b0c18" stroke-opacity=".18" stroke-width=".8"/>`}
+          <circle r="${small ? 7 : 3}" fill="#0b0c18"/>
+        </g>
+        ${sheen(id)}${bevel(id, small)}`;
+    },
+  },
+  {
+    name: 'Spiral',
+    idea: 'The record as its own groove: one spiral of light from the rim to the centre, the path the needle follows through a song. A spiral turning is unmistakable motion; at rest it is a calm, ownable mark. Beats send a pulse of light along the groove.',
+    draw(id, { small }, S) {
+      const turns = small ? 2.4 : 5.5, r0 = small ? 26 : 22, r1 = small ? 88 : 94, N = Math.round(turns * 64);
+      let d = '';
+      for (let i = 0; i <= N; i++) {
+        const k = i / N, a = k * turns * Math.PI * 2, r = r1 - (r1 - r0) * k;
+        d += `${i ? 'L' : 'M'}${f(r * Math.cos(a))} ${f(r * Math.sin(a))}`;
+      }
+      const pulse = S.play > 0.05 && !small ? `<path d="${d}" fill="none" stroke="${CORE}" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="6 94" stroke-dashoffset="${f(-((S.t * 22) % 100))}" opacity="${f(S.play * (0.3 + 0.7 * S.level))}" filter="url(#${id}glow)"/>` : '';
+      return `<defs>${defsCommon(id)}</defs>
+        ${small ? '' : `<circle r="99" fill="url(#${id}vin)" opacity=".7"/>`}
+        <g transform="rotate(${f(S.angle)})">
+          ${small ? '' : `<path d="${d}" fill="none" stroke="url(#${id}lg)" stroke-width="5" opacity="${f(0.25 + 0.3 * S.beat * S.play)}" filter="url(#${id}soft)"/>`}
+          <path d="${d}" fill="none" stroke="url(#${id}lg)" stroke-width="${small ? 13 : 3}" stroke-linecap="round"/>
+          ${pulse}
+          <circle r="${small ? 12 : 9}" fill="url(#${id}lg)"/>
+        </g>`;
+    },
+  },
+  {
+    name: 'Cut grooves',
+    idea: 'The grooves carry the sound, as on a real record: each one is cut with the wave of the music, so the record is visibly uneven and you see it turn. Still, it is a frozen moment of a song; playing, the cuts deepen with the loudness.',
+    draw(id, { small }, S) {
+      const rand = rng(5), rings = small ? [52, 76] : [48, 56, 64, 72, 80, 88];
+      let s = '';
+      rings.forEach((R) => {
+        const ph = rand() * 6, k1 = 5 + Math.floor(rand() * 5), k2 = 13 + Math.floor(rand() * 9);
+        const amp = (small ? 5 : 2.4) * (1 + 1.2 * S.level * S.play + 0.8 * S.beat * S.play);
+        let d = '';
+        for (let i = 0; i <= 160; i++) {
+          const a = (i / 160) * Math.PI * 2;
+          const env = Math.max(0, Math.sin(a * 2 + ph)) ** 2;
+          const r = R + amp * env * (Math.sin(a * k1 + ph) * 0.6 + Math.sin(a * k2) * 0.4);
+          d += `${i ? 'L' : 'M'}${f(r * Math.cos(a))} ${f(r * Math.sin(a))}`;
+        }
+        s += `<path d="${d}Z" fill="none" stroke="url(#${id}lg)" stroke-width="${small ? 9 : 1.6}" stroke-linejoin="round" opacity="${small ? 1 : 0.85}"/>`;
+      });
+      return `<defs>${defsCommon(id)}</defs>${vinyl(id)}
+        <g transform="rotate(${f(S.angle)})">${s}<circle r="${small ? 30 : 30}" fill="url(#${id}lab)"/><circle r="${small ? 7 : 3}" fill="#0b0c18"/></g>
+        ${small ? '' : sheen(id, 0.1)}${bevel(id, small)}`;
+    },
+  },
+  {
+    name: 'Stardust record',
+    idea: 'A record made of the same motes of light as the visuals, sitting along its grooves, denser in some tracks than others so the turning shows. Each beat sends a ring of light out through the grooves. Still, a record of stars.',
+    draw(id, { small }, S) {
+      if (small) return `<defs>${defsCommon(id)}</defs><circle r="96" fill="url(#${id}vin)"/><g transform="rotate(${f(S.angle)})"><circle r="78" fill="none" stroke="url(#${id}lg)" stroke-width="14" stroke-dasharray="18 10"/><circle r="34" fill="url(#${id}lab)"/><circle r="7" fill="#0b0c18"/></g>${bevel(id, true)}`;
+      const rand = rng(9);
+      const ripple = 1 - Math.exp(-(1 - S.beat) * 3), rippleR = 40 + 58 * ripple;
+      let dots = '';
+      for (let n = 0; n < 700; n++) {
+        const groove = 40 + Math.floor(rand() * 34) * 1.65, a = rand() * Math.PI * 2;
+        const dens = 0.5 + 0.5 * Math.sin(a * 3 + groove * 0.2);
+        if (rand() > dens) continue;
+        const near = Math.exp(-((groove - rippleR) ** 2) / 30) * S.beat * S.play;
+        const op = 0.25 + rand() * 0.55 + near * 0.8;
+        dots += `<circle cx="${f(groove * Math.cos(a))}" cy="${f(groove * Math.sin(a))}" r="${f(0.5 + rand() * 1.1 + near)}" opacity="${f(Math.min(1, op))}"/>`;
+      }
+      return `<defs>${defsCommon(id)}</defs>${vinyl(id)}
+        <g transform="rotate(${f(S.angle)})"><g fill="url(#${id}lg)">${dots}</g>
+          <circle r="34" fill="url(#${id}lg)" opacity="${f(0.3 + 0.4 * S.level * S.play)}" filter="url(#${id}soft)"/>
+          <circle r="30" fill="url(#${id}lab)"/><circle r="3" fill="#0b0c18"/></g>
+        ${sheen(id, 0.1)}${bevel(id, false)}`;
+    },
+  },
+  {
+    name: 'Record and needle',
+    idea: 'A record with its tonearm: the clearest picture of "playing". The arm rests on the record; while music plays the record turns under it and light gathers at the needle, where the sound comes from. The label carries a stripe, so the spin shows.',
+    draw(id, { small }, S) {
+      const needle = 0.3 + 0.7 * S.level * S.play + 0.4 * S.beat * S.play;
+      return `<defs>${defsCommon(id)}</defs>
+        <g transform="translate(-8 6) scale(.9)">${vinyl(id)}
+          <g transform="rotate(${f(S.angle)})">
+            ${small ? '' : grooves(42, 95, 1.8)}
+            <circle r="${small ? 44 : 36}" fill="url(#${id}lab)"/>
+            <rect x="${small ? -44 : -36}" y="-5" width="${small ? 88 : 72}" height="10" fill="#0b0c18" opacity=".25"/>
+            <circle r="${small ? 7 : 3}" fill="#0b0c18"/>
+          </g>${small ? '' : sheen(id, 0.12)}${bevel(id, small)}</g>
+        <g stroke-linecap="round" fill="none">
+          <circle cx="86" cy="-80" r="${small ? 14 : 10}" fill="#2a2d48" stroke="url(#${id}bev)" stroke-width="2"/>
+          <path d="M86 -80 L86 -10 Q86 10 62 28" stroke="#c9cfe6" stroke-width="${small ? 12 : 5}"/>
+        </g>
+        ${small ? '' : `<circle cx="58" cy="32" r="${f(8 + 10 * needle)}" fill="url(#${id}lg)" opacity="${f(needle)}" filter="url(#${id}soft)"/>`}
+        <circle cx="58" cy="32" r="${small ? 9 : 5}" fill="${CORE}"/>`;
+    },
+  },
+  {
+    name: 'Sounding rim',
+    idea: 'The record’s edge is its sound: a ring of light around the rim, thick where the song is loud and thin where it is quiet, like a waveform wrapped around the disc. It turns with the record, and while music plays it pulses with it.',
+    draw(id, { small }, S) {
+      const rand = rng(21), n = small ? 24 : 72;
+      let bars = '';
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const base = 0.25 + 0.75 * Math.abs(Math.sin(a * 2.3) * 0.6 + Math.sin(a * 5.1 + 1) * 0.4) * (0.7 + 0.3 * rand());
+        const live = base * (1 + S.play * (0.6 * S.level * Math.sin(S.t * 6 + i) + 0.5 * S.beat));
+        const L = (small ? 20 : 14) * Math.max(0.15, live), r0 = small ? 74 : 82;
+        bars += `<line x1="${f(r0 * Math.cos(a))}" y1="${f(r0 * Math.sin(a))}" x2="${f((r0 + L) * Math.cos(a))}" y2="${f((r0 + L) * Math.sin(a))}"/>`;
+      }
+      return `<defs>${defsCommon(id)}</defs>
+        <circle r="${small ? 70 : 78}" fill="url(#${id}vin)"/>
+        <g transform="rotate(${f(S.angle)})">
+          ${small ? '' : grooves(36, 74, 1.9)}
+          <g stroke="url(#${id}lg)" stroke-width="${small ? 9 : 3.4}" stroke-linecap="round">${bars}</g>
+          <circle r="${small ? 32 : 28}" fill="url(#${id}lab)"/><circle r="${small ? 7 : 3}" fill="#0b0c18"/>
+        </g>
+        ${small ? '' : `<circle r="78" fill="none" stroke="url(#${id}bev)" stroke-width="1.2"/>`}`;
+    },
+  },
+];
+
+// ---- simulated music and the record's motor -------------------------------------------------
+const MAX = 120, SPINUP = 0.8, COAST = 2.2;  // degrees/s, seconds
+const M = { playing: true, angle: 0, speed: 0, braking: false, remain: 0, brakeA: 0, play: 0, t: 0, beatAge: 9, lastBeat: -1, level: 0 };
+function step(dt) {
+  M.t += dt;
+  M.play += ((M.playing ? 1 : 0) - M.play) * (1 - Math.exp(-dt * 3));
+  const target = M.playing ? 0.45 + 0.35 * Math.abs(Math.sin(M.t * 1.7)) * (0.6 + 0.4 * Math.sin(M.t * 0.3)) : 0;
+  M.level += (target - M.level) * (1 - Math.exp(-dt * 6));
+  const b = Math.floor((M.t * 112) / 60);
+  if (M.playing && b !== M.lastBeat) { M.lastBeat = b; M.beatAge = 0; }
+  M.beatAge += dt;
+  // spins up with the music; on stop it brakes so it comes to rest exactly where it started
+  if (M.playing) {
+    M.braking = false;
+    M.speed = Math.min(MAX, M.speed + (MAX / SPINUP) * dt);
+    M.angle = (M.angle + M.speed * dt) % 360;
+  } else if (M.speed > 0) {
+    if (!M.braking) {
+      const minD = (M.speed * M.speed) / (2 * (MAX / COAST));
+      let d = (360 - (M.angle % 360)) % 360;
+      while (d < minD) d += 360;
+      M.remain = d; M.brakeA = (M.speed * M.speed) / (2 * d); M.braking = true;
+    }
+    const s = Math.min(M.remain, M.speed * dt);
+    M.angle += s; M.remain -= s;
+    M.speed = Math.max(0, M.speed - M.brakeA * dt);
+    if (M.remain <= 0.05 || M.speed === 0) { M.speed = 0; M.angle = 0; }
+  }
+}
+
+// ---- page ---------------------------------------------------------------------------------------
+const grid = document.getElementById('grid');
+let uid = 0;
+const box = (size) => `<svg viewBox="-110 -110 220 220" width="${size}" height="${size}" style="overflow:visible"></svg>`;
+const animated = [];
+RECORDS.forEach((Rd, i) => {
+  const card = document.createElement('section');
+  card.className = 'card';
+  card.innerHTML = `<h2><b>R${i + 1}</b>${Rd.name}</h2><p>${Rd.idea}</p>
+    <div class="pair"><figure>${box('100%')}Still</figure><figure>${box('100%')}Animated</figure></div>
+    <div class="row">
+      <div class="icon">${box(54)}</div><div class="icon light">${box(54)}</div>
+      <div class="fav">${box(32)}32 px</div><div class="fav">${box(16)}16 px</div>
+      <div class="tab">${box(14)}musicd</div><div class="tab light">${box(14)}musicd</div>
+    </div>
+    <div class="row">
+      <div class="lockup dark">${box(34)}musicd</div><div class="lockup light">${box(34)}musicd</div>
+      <div class="lockup dark">${box(34)}musicd</div><span class="tag">animated</span>
+    </div>`;
+  grid.append(card);
+  const s = [...card.querySelectorAll('svg')];
+  const [still, anim, icon, iconL, f32, f16, tab, tabL, lk, lkL, lkAnim] = s;
+  for (const el of [still, anim]) { el.removeAttribute('width'); el.removeAttribute('height'); }
+  const put = (el, small, S) => (el.innerHTML = Rd.draw(`r${++uid}`, { small }, S));
+  put(still, false, REST); put(icon, false, REST); put(iconL, false, REST);
+  for (const el of [f32, f16, tab, tabL, lk, lkL]) put(el, true, REST);
+  animated.push({ Rd, el: anim, small: false, id: `a${++uid}` }, { Rd, el: lkAnim, small: true, id: `a${++uid}` });
+});
+
+document.getElementById('toggle').onclick = (e) => {
+  M.playing = !M.playing;
+  e.target.textContent = M.playing ? 'Stop the music' : 'Play the music';
+};
+let last = performance.now();
+function frame(now) {
+  step(Math.min(0.1, (now - last) / 1000));
+  last = now;
+  const S = { angle: M.angle, play: M.play, beat: Math.exp(-M.beatAge * 7), level: M.level, t: M.t };
+  for (const A of animated) A.el.innerHTML = A.Rd.draw(A.id, { small: A.small }, S);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

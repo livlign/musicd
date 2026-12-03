@@ -1,20 +1,52 @@
 // The musicd logo in the top-left corner. Clicking it opens a small panel
-// with what musicd is, what it is listening to, settings and shortcuts.
+// with what musicd is, what it is listening to, settings, shortcuts and links.
+import { isTauri } from '../feed/native';
 import { Mark } from './mark';
 
 export interface Settings {
+  /** Which picture: the GPU form, or Cosmos (drawn on the CPU). */
+  scene: 'form' | 'cosmos';
+  /** 0.5..1.5, multiplies the picture's brightness. */
+  brightness: number;
+  /** Draw at about 30 frames a second to save power. */
+  saver: boolean;
+  /** Hide the logo completely while you watch (it comes back when the mouse moves). */
+  hideLogo: boolean;
+  /** Hide the cursor while you watch. */
+  hideCursor: boolean;
   debug: boolean;
 }
 
+export const DEFAULTS: Settings = {
+  scene: 'form',
+  brightness: 1,
+  saver: false,
+  hideLogo: false,
+  hideCursor: true,
+  debug: false,
+};
+
 const KEY = 'musicd.settings';
+
+export const LINKS = {
+  site: 'https://livlign.github.io/musicd/',
+  github: 'https://github.com/livlign/musicd',
+  issues: 'https://github.com/livlign/musicd/issues/new',
+};
 
 function loadSettings(): Settings {
   try {
-    return { debug: false, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
   } catch {
-    return { debug: false };
+    return { ...DEFAULTS };
   }
 }
+
+const toggle = (name: string, title: string, help: string) => `
+  <label class="setting">
+    <span><b>${title}</b><small>${help}</small></span>
+    <input type="checkbox" role="switch" name="${name}">
+  </label>`;
 
 export class Menu {
   readonly mark = new Mark(34);
@@ -25,11 +57,12 @@ export class Menu {
   onChangeSource: () => void = () => {};
   /** Start or stop the debug recording. */
   onRecord: () => void = () => {};
+  /** Scenes this device can draw (Form needs WebGL2). */
+  scenes: Settings['scene'][] = ['form', 'cosmos'];
   private root: HTMLDivElement;
   private panel: HTMLDivElement;
   private button: HTMLButtonElement;
   private statusEl: HTMLParagraphElement;
-  private debugBox: HTMLInputElement;
   private tools: HTMLElement;
   private recordBtn: HTMLButtonElement;
   private recordHelp: HTMLElement;
@@ -56,16 +89,33 @@ export class Menu {
     this.panel.innerHTML = `
       <p class="panel-lede">Play any song on your computer and watch it become a landscape of light.</p>
       <p class="panel-status"></p>
-      <p><button type="button" class="change-source">Change what musicd listens to</button></p>
+      <p class="panel-actions">
+        <button type="button" class="pill change-source">Change what musicd listens to</button>
+        <button type="button" class="pill fullscreen">Fullscreen</button>
+      </p>
       <section>
-        <h2>Settings</h2>
-        <label class="setting">
-          <span>
-            <b>Debug mode</b>
-            <small>Show the parts musicd recognises in the music, and how long each has been playing.</small>
-          </span>
-          <input type="checkbox" role="switch" name="debug">
+        <h2>Picture</h2>
+        <div class="setting setting-col">
+          <span><b>Scene</b><small>How the music is drawn.</small></span>
+          <div class="seg" role="radiogroup" aria-label="Scene">
+            <label><input type="radio" name="scene" value="form"><span>Form</span></label>
+            <label><input type="radio" name="scene" value="cosmos"><span>Cosmos</span></label>
+          </div>
+        </div>
+        <label class="setting setting-col">
+          <span><b>Brightness</b><small class="brightness-value"></small></span>
+          <input type="range" name="brightness" min="0.5" max="1.5" step="0.05">
         </label>
+        ${toggle('saver', 'Battery saver', 'Draw half as many frames. Smoother on slow computers, gentler on laptops.')}
+      </section>
+      <section>
+        <h2>While watching</h2>
+        ${toggle('hideLogo', 'Hide the logo', 'The logo fades away completely when the mouse is still.')}
+        ${toggle('hideCursor', 'Hide the cursor', 'The cursor disappears when the mouse is still.')}
+      </section>
+      <section>
+        <h2>Advanced</h2>
+        ${toggle('debug', 'Debug mode', 'Show the parts musicd recognises in the music, and how long each has been playing.')}
         <div class="debug-note">
           <p>In debug mode musicd also measures, by itself, how far its picture runs behind the sound, and shows
             it at the bottom right.</p>
@@ -73,6 +123,7 @@ export class Menu {
           <small class="record-help">Records what musicd hears and everything it detects and shows, from now until
             you stop. Stopping saves two files to your downloads: the audio (.wav) and a log (.json).</small>
         </div>
+        <p class="panel-actions"><button type="button" class="pill reset">Reset all settings</button></p>
       </section>
       <section>
         <h2>How to use</h2>
@@ -84,13 +135,43 @@ export class Menu {
           <dt>Double-click</dt><dd>fullscreen</dd>
         </dl>
       </section>
+      <section>
+        <h2>Links</h2>
+        <ul class="links">
+          <li><a href="${LINKS.site}" target="_blank" rel="noopener">Website<small>${LINKS.site.replace('https://', '')}</small></a></li>
+          <li><a href="${LINKS.github}" target="_blank" rel="noopener">Source code on GitHub<small>${LINKS.github.replace('https://', '')}</small></a></li>
+          <li><a href="${LINKS.issues}" target="_blank" rel="noopener">Report a problem or suggest an idea</a></li>
+        </ul>
+      </section>
       <p class="panel-foot">musicd ${__APP_VERSION__} · recognition by YAMNet, separation by Demucs, notes by Basic Pitch</p>`;
     this.statusEl = this.panel.querySelector('.panel-status')!;
-    this.debugBox = this.panel.querySelector('input[name=debug]')!;
-    this.debugBox.checked = this.settings.debug;
-    this.debugBox.addEventListener('change', () => this.set({ debug: this.debugBox.checked }));
+    for (const name of ['saver', 'hideLogo', 'hideCursor', 'debug'] as const) {
+      const box = this.input(name);
+      box.addEventListener('change', () => this.set({ [name]: box.checked }));
+    }
+    for (const r of this.panel.querySelectorAll<HTMLInputElement>('input[name=scene]')) {
+      r.addEventListener('change', () => r.checked && this.set({ scene: r.value as Settings['scene'] }));
+    }
+    const bright = this.input('brightness');
+    bright.addEventListener('input', () => this.set({ brightness: Number(bright.value) }));
+    this.panel.querySelector('.reset')!.addEventListener('click', () => this.set({ ...DEFAULTS }));
+    this.panel.querySelector('.fullscreen')!.addEventListener('click', () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen().catch(() => {});
+    });
+    document.addEventListener('fullscreenchange', () => {
+      this.panel.querySelector('.fullscreen')!.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+    });
     this.tools = this.panel.querySelector('.debug-note')!;
-    this.tools.hidden = !this.settings.debug;
+    // The desktop app opens links in the default browser rather than in its own window.
+    if (isTauri) {
+      for (const a of this.panel.querySelectorAll<HTMLAnchorElement>('.links a')) {
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          void import('@tauri-apps/api/core').then(({ invoke }) => invoke('open_link', { url: a.href }));
+        });
+      }
+    }
     this.recordBtn = this.panel.querySelector('.record')!;
     this.recordHelp = this.panel.querySelector('.record-help')!;
     this.recordBtn.addEventListener('click', () => this.onRecord());
@@ -116,7 +197,30 @@ export class Menu {
     });
     // Clicks and keys inside the panel are not meant for the visuals.
     this.root.addEventListener('dblclick', (e) => e.stopPropagation());
-    queueMicrotask(() => this.onChange(this.settings));
+    queueMicrotask(() => {
+      // Scenes are known once main has created them.
+      if (!this.scenes.includes(this.settings.scene)) this.settings.scene = this.scenes[0];
+      for (const r of this.panel.querySelectorAll<HTMLInputElement>('input[name=scene]')) {
+        r.disabled = !this.scenes.includes(r.value as Settings['scene']);
+        r.parentElement!.title = r.disabled ? 'Needs WebGL2, which this browser does not offer' : '';
+      }
+      this.sync();
+      this.onChange(this.settings);
+    });
+  }
+
+  private input(name: string) {
+    return this.panel.querySelector<HTMLInputElement>(`input[name=${name}]`)!;
+  }
+
+  /** Show the current settings in the controls. */
+  private sync() {
+    const s = this.settings;
+    for (const name of ['saver', 'hideLogo', 'hideCursor', 'debug'] as const) this.input(name).checked = s[name];
+    for (const r of this.panel.querySelectorAll<HTMLInputElement>('input[name=scene]')) r.checked = r.value === s.scene;
+    this.input('brightness').value = String(s.brightness);
+    this.panel.querySelector('.brightness-value')!.textContent = `${Math.round(s.brightness * 100)}%`;
+    this.tools.hidden = !s.debug;
   }
 
   get isOpen() {
@@ -131,8 +235,8 @@ export class Menu {
 
   set(patch: Partial<Settings>) {
     Object.assign(this.settings, patch);
-    this.debugBox.checked = this.settings.debug;
-    this.tools.hidden = !this.settings.debug;
+    if (!this.scenes.includes(this.settings.scene)) this.settings.scene = this.scenes[0];
+    this.sync();
     try {
       localStorage.setItem(KEY, JSON.stringify(this.settings));
     } catch {

@@ -54,7 +54,11 @@ export class BeatTracker {
    * Returns the strength of a beat that lands in this frame, or 0.
    */
   update(f: Frame, now: number, lead: number, live: boolean): number {
+    // Without drums there is no beat to follow: a steady piano or guitar part
+    // would otherwise lock the grid and make everything pulse.
+    const sure = f.drumsSure ?? 1;
     for (const h of f.hits) {
+      if (sure < 0.6) break;
       const w = (WEIGHT[h.hit] ?? 0.3) * h.v;
       const age = live ? (DETECT_DELAY[h.hit] ?? 0.06) : 0;
       if (w > 0.02) this.onsets.push({ t: now - age, w });
@@ -66,7 +70,7 @@ export class BeatTracker {
     }
     // Nothing heard for a while, or no steady beat: no pulses from the grid.
     const last = this.onsets.length ? this.onsets[this.onsets.length - 1].t : -Infinity;
-    if (!this.locked || now - last > 2.5 || f.idle) return 0;
+    if (!this.locked || now - last > 2.5 || f.idle || sure < 0.6) return 0;
     // The beat about to be heard: fire once for it, `lead` seconds before.
     const P = this.period;
     const target = now + lead;
